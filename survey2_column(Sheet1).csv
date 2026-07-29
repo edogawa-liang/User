@@ -1,0 +1,86 @@
+﻿Question;Swedish;English;Type
+Q1;Respondent_unique_ID;Respondent ID;Cat.
+Q2;Vilket_kön_har_du?_Med_kön_menar_vi_könsidentitet__alltså_det_kön_du_själv_identifierar_dig_som.;What is your gender? By gender, we mean gender identity—that is, the gender you identify as.;Cat.
+Q3;Hur_gammal_är_du?;What is your age?;Ord.
+Q4;Vilken_är_din_högsta_avslutade_utbildning?;What is the highest level of education you have completed?;Ord.
+Q5a;Vad_är_din_nuvarande_sysselsättning?_:_förvärvsarbetande;What is your current employment status?: Employed;Cat.
+Q5b;Vad_är_din_nuvarande_sysselsättning?_:_egenföretagare;What is your current employment status?: Self-employed;Cat.
+Q5c;Vad_är_din_nuvarande_sysselsättning?_:_arbetssökande;What is your current employment status?: Unemployed / Looking for work;Cat.
+Q5d;Vad_är_din_nuvarande_sysselsättning?_:_studerande;What is your current employment status?: Student;Cat.
+Q5e;Vad_är_din_nuvarande_sysselsättning?_:_pensionär;What is your current employment status?: Retired;Cat.
+Q5f;Vad_är_din_nuvarande_sysselsättning?_:_annat;What is your current employment status?: Other;Cat.
+Q6;Hur_stor_är_hushållets_totala_månadsinkomst_före_skatt?__Om_månadsinkomst_varierar_ange_medelvärde._;What is your household’s total monthly gross income? If the monthly income varies, please state the average.;Ord.
+Q7;Vad_har_du_för_postnummer?;What is your postal code?;Text
+Q8;Hur_många_personer_omfattas_hushållet_av?;How many people are in your household?;Cont.
+Q8a;Varav_antal_barn_i_åldern_0-12_år:;Of these, how many are children aged 0–12?;Cont.
+Q8b;Varav_antal_barn_i_åldern_13-19_år:;Of these, how many are children aged 13–19?;Cont.
+Q9a;Vad_har_du_för_primär_uppvärmning_av_din_bostad?_:_direktverkande_el;What is the primary heating system in your home?: Direct electric heating;Cat.
+Q9b;Vad_har_du_för_primär_uppvärmning_av_din_bostad?_:_värmepanna__t.ex._olja__ved__pellets_;What is the primary heating system in your home?: Boiler (e.g., oil, wood, or pellets);Cat.
+Q9c;Vad_har_du_för_primär_uppvärmning_av_din_bostad?_:_kombipanna__el_och_t_ex._olja__ved_eller_pellets_;What is the primary heating system in your home?: Combination boiler (electricity and, for example, oil, wood, or pellets);Cat.
+Q9d;Vad_har_du_för_primär_uppvärmning_av_din_bostad?_:_värmepump__t.ex._berg-__mark-__luft-_och_luft-vatten_;What is the primary heating system in your home?: Heat pump (e.g., geothermal, ground-source, air-source, or air-to-water);Cat.
+Q9e;Vad_har_du_för_primär_uppvärmning_av_din_bostad?_:_fjärrvärme;What is the primary heating system in your home?: District heating;Cat.
+Q9f;Vad_har_du_för_primär_uppvärmning_av_din_bostad?_:_vet_ej;What is the primary heating system in your home?: Don’t know;Cat.
+Q9g;Vad_har_du_för_primär_uppvärmning_av_din_bostad?_:_annan;What is the primary heating system in your home?: Other;Cat.
+Q10a;Vad_har_du_för_kompletterande_uppvärmning?_:_öppen_spis;What supplementary heating do you have?: Open fireplace;Cat.
+Q10b;Vad_har_du_för_kompletterande_uppvärmning?_:_kamin;What supplementary heating do you have?: Stove;Cat.
+Q10c;Vad_har_du_för_kompletterande_uppvärmning?_:_luftvärmepump;What supplementary heating do you have?: Air-source heat pump;Cat.
+Q10d;Vad_har_du_för_kompletterande_uppvärmning?_:_fristående_elradiatorer;What supplementary heating do you have?: Freestanding electric radiators;Cat.
+Q10e;Vad_har_du_för_kompletterande_uppvärmning?_:_jag_har_inte_kompletterande_uppvärmning;What supplementary heating do you have?: I do not have supplementary heating;Cat.
+Q10f;Vad_har_du_för_kompletterande_uppvärmning?_:_vet_ej;What supplementary heating do you have?: Don’t know;Cat.
+Q10g;Vad_har_du_för_kompletterande_uppvärmning?_:_annat;What supplementary heating do you have?: Other;Cat.
+Q11;Har_du_laddbar_hybrid-_eller_elbil?;Do you own a plug-in hybrid or battery electric vehicle?;Cat.
+Q12;Har_du_en_elbilsladdare__laddbox_?;Do you have a home EV charger (charging box)?;Cat.
+Q13;Har_du_solceller_installerade?;Do you have solar panels installed?;Cat.
+Q14;Har_du_hembatteri_för_energilagring?;Do you have a home battery for energy storage?;Cat.
+Q16_1;I_vilken_utsträckning_instämmer_du_med_följande_påståenden?__Jag_är_insatt_i_hushållets_elanvändning.;To what extent do you agree with the following statement? I understand my household’s electricity consumption.;Ord.
+Q16_2;I_vilken_utsträckning_instämmer_du_med_följande_påståenden?__Jag_är_intresserad_av_frågor_som_rör_elanvändning_i_hemmet;To what extent do you agree with the following statement? I am interested in issues related to household electricity use.;Ord.
+Q16_3;I_vilken_utsträckning_instämmer_du_med_följande_påståenden?__Jag_förstår_mina_elräkningar;To what extent do you agree with the following statement? I understand my electricity bills.;Ord.
+Q16_4;I_vilken_utsträckning_instämmer_du_med_följande_påståenden?__Jag_försöker_aktivt_att_minska_mina_elkostnader;To what extent do you agree with the following statement? I actively try to reduce my electricity costs.;Ord.
+Q17;Vilken_typ_av_rörlig_elnätsavgift_har_du__utöver_den_fasta_avgiften_?;What type of variable electricity network fee do you have, in addition to the fixed fee?;Cat.
+Q18;Är_din_elnätsavgift_tidsindelad__det_vill_säga_att_priset_varierar_mellan_olika_tider_på_dygnet_eller_mellan_vardagar_och_helger?;Is your electricity network fee time-based, meaning that the price varies by time of day or between weekdays and weekends?;Cat.
+Q19;Vilken_typ_av_elhandelsavtal_har_du?;What type of electricity supply contract do you have?;Cat.
+Q30;Är_det_viktigt_för_dig_att_du_kan_påverka_dina_elnätskostnader?;How important is it to you that you can influence your electricity network costs?;Ord.
+Q31;Är_det_viktigt_för_dig_att_dina_elnätskostnader_är_förutsägbara?;How important is it to you that your electricity network costs are predictable?;Ord.
+Q32;Har_ditt_hushåll_fått_Göteborg_Energi_Elnäts_erbjudande_om_den_tidsindelade_elnätsavgiften?;Has your household received Göteborg Energi Elnät’s offer for the time-of-use electricity network tariff?;Cat.
+Q33;Har_du_tagit_del_av_erbjudandet_om_den_tidsindelade_elnätsavgiften?;Have you read or reviewed the offer for the time-of-use electricity network tariff?;Cat.
+Q34;Vet_du_hur_den_tidsindelade_elnätsavgiften_fungerar?;Do you understand how the time-of-use electricity network tariff works?;Cat.
+Q35;Har_du/ditt_hushåll_accepterat_erbjudandet_om_den_tidsindelade_elnätsavgiften?;Have you or your household accepted the time-of-use electricity network tariff offer?;Cat.
+Q36;Vilken_inställning_har_du_till_följande_påståenden?___Den_tidsindelade_elnätsavgiften_förändrar_min_möjlighet_att_påverka_mina_elnätskostnader.;What is your view of the following statement? The time-of-use electricity network tariff changes my ability to influence my electricity network costs.;Ord.
+Q37;Vilken_inställning_har_du_till_följande_påståenden?___Den_tidsindelade_elnätsavgiften_påverkar_min_elnätskostnads_förutsägbarhet.;What is your view of the following statement? The time-of-use electricity network tariff affects the predictability of my electricity network costs.;Ord.
+Q38;Vilken_inställning_har_du_till_följande_påståenden?__Att_jag_anpassar_min_elanvändning_till_den_tidsindelade_elnätsavgiften_påverkar_det_lokala_elnätet.;What is your view of the following statement? Adjusting my electricity use to the time-of-use electricity network tariff affects the local electricity grid.;Ord.
+Q39;Vilken_inställning_har_du_till_följande_påståenden?__Att_Göteborg_Energi_Elnäts_kunder_anpassar_sin_elanvändning_till_den_tidsindelade_elnätsavgiften_påverkar_klimatet.;What is your view of the following statement? Göteborg Energi Elnät’s customers adjusting their electricity use to the time-of-use electricity network tariff affects the climate.;Ord.
+Q40;Deltog_du_i_Göteborg_Energi_Elnäts_webinar_den_25_mars?;Did you participate in Göteborg Energi Elnät’s webinar on March 25?;Cat.
+Q41;"Har_du_tagit_del_av_information_om_den_tidsindelade_elnätsavgiften_via_""E-post""_?";Have you read or received information about the time-of-use electricity network tariff via email?;Cat.
+Q42;"Har_du_tagit_del_av_information_om_den_tidsindelade_elnätsavgiften_på_""Mina_sidor""?";Have you read information about the time-of-use electricity network tariff on “My Pages”?;Cat.
+Q43;Har_du_tagit_del_av_information_om_den_tidsindelade_elnätsavgiften_via_Göteborg_Energi_Elnäts_app?;Have you read information about the time-of-use electricity network tariff via the Göteborg Energi Elnät app?;Cat.
+Q44;Har_du_varit_i_kontakt_med_Göteborg_Energi_Elnäts_kundservice_angående_den_tidsindelade_elnätsavgiften?;Have you contacted Göteborg Energi Elnät’s customer service regarding the time-of-use electricity network tariff?;Cat.
+Q45;Har_du_sett_Göteborg_Energi_Elnäts_filmer_om_skillnaden_mellan_energi_och_effekt?;Have you watched Göteborg Energi Elnät’s videos about the difference between energy and power?;Cat.
+Q46;Var_har_du_sett_Göteborg_Energi_Elnäts_filmer_om_skillnaden_mellan_energi_och_effekt?;Where did you watch Göteborg Energi Elnät’s videos about the difference between energy and power?;Text
+Q49;Är_du_intresserad_av_att_få_information_om_din_elanvändning_i_realtid?;How interested are you in receiving real-time information about your electricity use?;Ord.
+Q50;Har_du_redan_tillgång_till_realtidsinformation_om_din_elanvändning?;Do you already have access to real-time information about your electricity use?;Ord.
+Q51;Hur_sannolikt_är_det_att_du_skulle_köpa_en_realtidsmätare_för_att_få_information_om_din_elanvändning_i_realtid?;How likely are you to purchase a real-time monitoring device to receive information about your electricity use?;Ord.
+Q52;Vilken_betydelse_har_priset_för_din_benägenhet_att_köpa_en_realtidsmätare_för_att_få_tillgång_till_information_om_din_elanvändning_i_realtid?;How important is price to your willingness to purchase a real-time monitoring device?;Ord.
+Q53;Vilken_betydelse_har_teknikens_komplexitet_för_din_benägenhet_att_köpa_en_realtidsmätare_för_att_få_tillgång_till_information_om_din_elanvändning_i_realtid?;How important is technological complexity to your willingness to purchase a real-time monitoring device?;Ord.
+Q55;Smart_styrning_innebär_att_elanvändning_för_exempelvis_elbilsladdning_och_uppvärmning_tillfälligt_minskas_automatiskt_under_högpristider__det_vill_säga_när_elnätet_är_högt_belastat.__Är_du_intresserad_av_möjligheten_till_smart_styrning_av_elanvändning?;Smart control means that electricity use, for example for EV charging and heating, is temporarily reduced automatically during high-price periods, that is, when the electricity grid is heavily loaded. How interested are you in the possibility of smart control of electricity use?;Ord.
+Q56;Hur_sannolikt_är_det_att_du_skulle_köpa_produkter_och_tjänster_för_ändamålet_smart_styrning_av_elanvändning?;How likely are you to purchase products and services for smart control of electricity use?;Ord.
+Q57;Vilken_betydelse_har_priset_för_din_benägenhet_att_köpa_produkter_och_tjänster_för_ändamålet_smart_styrning_av_elanvändning?;How important is price to your willingness to purchase products and services for smart control of electricity use?;Ord.
+Q58;Vilken_betydelse_har_teknikens_komplexitet_för_din_benägenhet_att_köpa_produkter_eller_tjänster_för_ändamålet_smart_styrning_av_elanvändning?;How important is technological complexity to your willingness to purchase products or services for smart control of electricity use?;Ord.
+Q59;Har_du_redan_tillgång_till_smart_styrning_av_elanvändning?;Do you already have access to smart control of your electricity use?;Cat.
+Q5_annan;annat24;Other employment status (please specify);Text
+Q9_annan;annan37;Other primary heating system (please specify);Text
+Q10_annan;annat45;Other supplementary heating (please specify);Text
+Q19_annan;annan57;Other electricity supply contract (please specify);Text
+Respondent_name;Respondent_name;Respondent Name;Cat.
+Answer_created;Answer_created;Response Created Date;Date
+Answer_complete;Answer_complete;Response Completion Date;Date
+ID;ID;Respondent ID;Cat.
+Anläggningort;Anläggningort;Installation Location;Cat.
+Ålder;Ålder;Age;Cont.
+Kön;Kön;Gender;Cat.
+Leverantör;Leverantör;Electricity Supplier;Cat.
+Antalanl;Antalanl;Number of Installations;Cont.
+Normaltariff;Normaltariff;Standard Tariff;Cat.
+Tidsindelad14kW;Tidsindelad14kW;Time-of-Use Tariff (14 kW);Cat. 
+Tidsindelad43kW_Villa;Tidsindelad43kW_Villa;Time-of-Use Tariff (43 kW, Villa);Cat. 
+Tidsindelad6kW;Tidsindelad6kW;Time-of-Use Tariff (6 kW);Cat. 
+Max63A;Max63A;Maximum 63 A Tariff;Cat. 

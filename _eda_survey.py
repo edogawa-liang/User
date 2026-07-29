@@ -1,0 +1,636 @@
+# 1. function, 每個問題(欄位)都要列出 Unique values, N unique, 或是可以指定欄位(list)
+# 2. function 每個問題(欄位)都要有選項分布的數量和比例 類別型畫長條圖,連續型畫boxplot 一個欄位一張 , 或是可以指定欄位(list)
+
+from typing import Optional, Sequence, Any
+
+import pandas as pd
+import matplotlib.pyplot as plt
+import textwrap
+from matplotlib.backends.backend_pdf import PdfPages
+
+
+def _select_columns(
+    df: pd.DataFrame,
+    columns: Optional[Sequence[str]] = None,
+) -> list[str]:
+    """
+    Validate and return columns to analyze.
+    """
+    if columns is None:
+        return df.columns.tolist()
+
+    selected_columns = list(columns)
+
+    missing_columns = [
+        column
+        for column in selected_columns
+        if column not in df.columns
+    ]
+
+    if missing_columns:
+        raise KeyError(
+            f"Columns not found in df: {missing_columns}"
+        )
+
+    return selected_columns
+
+
+def _create_type_dict(
+    survey_column_df: pd.DataFrame,
+    question_column: str = "Question",
+    type_column: str = "Type",
+) -> dict:
+    """
+    Create a dictionary such as:
+    {"Q1": "Cat.", "Q2": "Ord.", "Q3": "Cont."}
+    """
+    survey_column_df = survey_column_df.copy()
+
+    # Remove BOM and whitespace from column headers
+    survey_column_df.columns = (
+        survey_column_df.columns
+        .astype(str)
+        .str.replace("\ufeff", "", regex=False)
+        .str.strip()
+    )
+
+    return (
+        survey_column_df
+        .set_index(question_column)[type_column]
+        .to_dict()
+    )
+
+
+def summarize_columns(
+    df: pd.DataFrame,
+    survey_column_df: pd.DataFrame,
+    columns: Optional[Sequence[str]] = None,
+    question_column: str = "Question",
+    type_column: str = "Type",
+    english_column: str = "English",
+    include_na: bool = True,
+) -> pd.DataFrame:
+    """
+    Summarize columns according to survey_column_df["Type"].
+
+    Cat., Ord., Text:
+    - Return all unique values
+
+    Cont.:
+    - Minimum
+    - Maximum
+    - Mean
+    - Median
+    - 75th percentile
+
+    Date:
+    - Minimum date
+    - Maximum date
+    - Unique months
+    """
+    selected_columns = _select_columns(
+        df=df,
+        columns=columns,
+    )
+
+    type_dict = _create_type_dict(
+        survey_column_df=survey_column_df,
+        question_column=question_column,
+        type_column=type_column,
+    )
+
+    english_dict = (
+        survey_column_df
+        .set_index(question_column)[english_column]
+        .to_dict()
+    )
+    
+    results = []
+
+    for column in selected_columns:
+        if column not in type_dict:
+            print(
+                f"Warning: '{column}' is not found in "
+                "survey_column_df. Skipped."
+            )
+            continue
+
+        series = df[column]
+        question_type = str(type_dict[column]).strip()
+        english = english_dict[column]
+
+        result = {
+            "column": column,
+            "english": english,
+            "type": question_type,
+            "dtype": str(series.dtype),
+            "n_rows": len(series),
+            "n_valid": int(series.notna().sum()),
+            "n_missing": int(series.isna().sum()),
+            "n_unique": int(
+                series.nunique(
+                    dropna=not include_na
+                )
+            ),
+            "unique_values": None,
+            "minimum": None,
+            "maximum": None,
+            "mean": None,
+            "median": None,
+            "percentile_75": None,
+        }
+
+        if question_type == "Cont.":
+            numeric_series = pd.to_numeric(
+                series,
+                errors="coerce",
+            ).dropna()
+
+            if not numeric_series.empty:
+                result["minimum"] = numeric_series.min()
+                result["maximum"] = numeric_series.max()
+                result["mean"] = numeric_series.mean()
+                result["median"] = numeric_series.median()
+                result["percentile_75"] = (
+                    numeric_series.quantile(0.75)
+                )
+
+        elif question_type == "Date":
+            date_series = pd.to_datetime(
+                series,
+                errors="coerce",
+            ).dropna()
+
+            if not date_series.empty:
+                result["minimum"] = date_series.min()
+                result["maximum"] = date_series.max()
+
+                result["unique_values"] = (
+                    date_series
+                    .dt.to_period("M")
+                    .drop_duplicates()
+                    .sort_values()
+                    .astype(str)
+                    .tolist()
+                )
+
+        else:
+            # Cat., Ord., Text
+            if include_na:
+                result["unique_values"] = (
+                    series
+                    .astype("object")
+                    .where(series.notna(), "Missing")
+                    .drop_duplicates()
+                    .tolist()
+                )
+            else:
+                result["unique_values"] = (
+                    series
+                    .dropna()
+                    .drop_duplicates()
+                    .tolist()
+                )
+
+        results.append(result)
+
+    return pd.DataFrame(results)
+
+
+def analyze_column_distributions(
+    df: pd.DataFrame,
+    survey_column_df: pd.DataFrame,
+    columns: Optional[Sequence[str]] = None,
+    skip_plot_columns: Optional[Sequence[str]] = None,
+    question_column: str = "Question",
+    type_column: str = "Type",
+    include_na: bool = True,
+    sort_categories: bool = True,
+    figsize: tuple[float, float] = (9, 5),
+    rotation: int = 45,
+    show_percentage: bool = True,
+    show_plots: bool = True,
+    print_summary: bool = True,
+    pdf_path: Optional[str] = None,
+) -> dict[str, dict[str, Any]]:
+    """
+    Analyze and plot columns according to survey_column_df["Type"].
+
+    Cat., Ord., Text:
+    - Count and percentage
+    - Bar chart
+
+    Cont.:
+    - Descriptive statistics
+    - Boxplot
+
+    Date:
+    - Count and percentage by month
+    - Bar chart
+
+    Parameters
+    ----------
+    skip_plot_columns : sequence of str, optional
+        Columns to analyze but not plot.
+
+    print_summary : bool, default True
+        Whether to print the analysis results.
+    """
+    selected_columns = _select_columns(
+        df=df,
+        columns=columns,
+    )
+
+    if skip_plot_columns is None:
+        skip_plot_columns = []
+
+    skip_plot_columns = set(skip_plot_columns)
+
+    type_dict = _create_type_dict(
+        survey_column_df=survey_column_df,
+        question_column=question_column,
+        type_column=type_column,
+    )
+
+    english_dict = (
+        survey_column_df
+        .set_index(question_column)["English"]
+        .to_dict()
+    )
+
+    pdf = PdfPages(pdf_path) if pdf_path else None
+    results: dict[str, dict[str, Any]] = {}
+
+    for column in selected_columns:
+        if column not in type_dict:
+            print(
+                f"Warning: '{column}' is not found in "
+                "survey_column_df. Skipped."
+            )
+            continue
+
+        series = df[column]
+        question_type = str(type_dict[column]).strip()
+        english = english_dict[column]
+
+        if print_summary:
+            print("=" * 70)
+            print(f"Column: {column}")
+            print(f"Type: {question_type}")
+            print(f"Dtype: {series.dtype}")
+
+        # Continuous variables
+        if question_type == "Cont.":
+            numeric_series = pd.to_numeric(
+                series,
+                errors="coerce",
+            ).dropna()
+
+            statistics = pd.Series(
+                {
+                    "count": int(numeric_series.count()),
+                    "missing": int(series.isna().sum()),
+                    "n_unique": int(
+                        numeric_series.nunique()
+                    ),
+                    "minimum": (
+                        numeric_series.min()
+                        if not numeric_series.empty
+                        else None
+                    ),
+                    "maximum": (
+                        numeric_series.max()
+                        if not numeric_series.empty
+                        else None
+                    ),
+                    "mean": (
+                        numeric_series.mean()
+                        if not numeric_series.empty
+                        else None
+                    ),
+                    "median": (
+                        numeric_series.median()
+                        if not numeric_series.empty
+                        else None
+                    ),
+                    "percentile_75": (
+                        numeric_series.quantile(0.75)
+                        if not numeric_series.empty
+                        else None
+                    ),
+                }
+            )
+
+            results[column] = {
+                "type": question_type,
+                "dtype": str(series.dtype),
+                "statistics": statistics,
+            }
+
+            if print_summary:
+                print(statistics.to_string())
+
+            if (
+                show_plots
+                and column not in skip_plot_columns
+            ):
+                if numeric_series.empty:
+                    print(
+                        f"No valid numeric values for '{column}'."
+                    )
+                    continue
+
+                fig, ax = plt.subplots(
+                    figsize=figsize
+                )
+
+                ax.boxplot(
+                    numeric_series,
+                    vert=True,
+                )
+
+                ax.set_title(
+                    f"{column}: {english}"
+                )
+                ax.set_ylabel(column)
+                ax.set_xticks([1])
+                ax.set_xticklabels([column])
+
+                fig.tight_layout()
+                if pdf is not None:
+                    pdf.savefig(fig)
+                plt.show()
+
+        # Date variables
+        elif question_type == "Date":
+            date_series = pd.to_datetime(
+                series,
+                errors="coerce",
+            )
+
+            month_series = (
+                date_series
+                .dt.to_period("M")
+                .astype("object")
+            )
+
+            if include_na:
+                month_series = month_series.where(
+                    month_series.notna(),
+                    "Missing",
+                )
+            else:
+                month_series = month_series.dropna()
+
+            counts = month_series.value_counts(
+                dropna=False
+            )
+
+            normal_months = [
+                value
+                for value in counts.index
+                if value != "Missing"
+            ]
+
+            normal_months = sorted(
+                normal_months
+            )
+
+            ordered_values = normal_months
+
+            if (
+                include_na
+                and "Missing" in counts.index
+            ):
+                ordered_values.append("Missing")
+
+            counts = counts.reindex(
+                ordered_values
+            )
+
+            total = counts.sum()
+
+            if total == 0:
+                percentages = counts.astype(float)
+            else:
+                percentages = counts / total * 100
+
+            distribution = pd.DataFrame(
+                {
+                    "value": [
+                        str(value)
+                        for value in counts.index
+                    ],
+                    "count": counts.values,
+                    "percentage": percentages.values,
+                }
+            )
+
+            results[column] = {
+                "type": question_type,
+                "dtype": str(series.dtype),
+                "n_rows": len(series),
+                "n_valid": int(
+                    date_series.notna().sum()
+                ),
+                "n_missing": int(
+                    date_series.isna().sum()
+                ),
+                "distribution": distribution,
+            }
+
+            if print_summary:
+                print(
+                    distribution.to_string(
+                        index=False
+                    )
+                )
+
+            if (
+                show_plots
+                and column not in skip_plot_columns
+            ):
+                if distribution.empty:
+                    print(
+                        f"No valid dates for '{column}'."
+                    )
+                    continue
+
+                fig, ax = plt.subplots(
+                    figsize=figsize
+                )
+
+                bars = ax.bar(
+                    distribution["value"],
+                    distribution["count"],
+                )
+
+                ax.set_title(
+                    f"{column}: {english}"
+                )
+                ax.set_xlabel("Month")
+                ax.set_ylabel("Count")
+                ax.tick_params(
+                    axis="x",
+                    rotation=rotation,
+                )
+
+                for bar, count, percentage in zip(
+                    bars,
+                    distribution["count"],
+                    distribution["percentage"],
+                ):
+                    if show_percentage:
+                        label = (
+                            f"{count}\n"
+                            f"({percentage:.1f}%)"
+                        )
+                    else:
+                        label = str(count)
+
+                    ax.text(
+                        bar.get_x()
+                        + bar.get_width() / 2,
+                        bar.get_height(),
+                        label,
+                        ha="center",
+                        va="bottom",
+                    )
+
+                ax.margins(y=0.2)
+
+                fig.tight_layout()
+                if pdf is not None:
+                    pdf.savefig(fig)
+                else:
+                    plt.show()
+
+        # Cat., Ord., Text
+        else:
+            if include_na:
+                categorical_series = (
+                    series
+                    .astype("object")
+                    .where(
+                        series.notna(),
+                        "Missing",
+                    )
+                )
+            else:
+                categorical_series = (
+                    series.dropna()
+                )
+
+            counts = categorical_series.value_counts(
+                sort=sort_categories,
+                dropna=False,
+            )
+
+            total = counts.sum()
+
+            if total == 0:
+                percentages = counts.astype(float)
+            else:
+                percentages = counts / total * 100
+
+            distribution = pd.DataFrame(
+                {
+                    "value": counts.index,
+                    "count": counts.values,
+                    "percentage": percentages.values,
+                }
+            )
+
+            results[column] = {
+                "type": question_type,
+                "dtype": str(series.dtype),
+                "n_rows": len(series),
+                "n_valid": int(
+                    series.notna().sum()
+                ),
+                "n_missing": int(
+                    series.isna().sum()
+                ),
+                "n_unique": int(
+                    series.nunique(
+                        dropna=not include_na
+                    )
+                ),
+                "distribution": distribution,
+            }
+
+            if print_summary:
+                print(
+                    distribution.to_string(
+                        index=False
+                    )
+                )
+
+            if (
+                show_plots
+                and column not in skip_plot_columns
+            ):
+                if distribution.empty:
+                    print(
+                        f"No values for '{column}'."
+                    )
+                    continue
+
+                fig, ax = plt.subplots(
+                    figsize=figsize
+                )
+
+                wrapped_labels = [
+                    textwrap.fill(str(label), width=25)
+                    for label in distribution["value"]
+                ]
+
+                bars = ax.bar(
+                    wrapped_labels,
+                    distribution["count"],
+                )
+
+                ax.set_title(
+                    f"{column}: {english}"
+                )
+                ax.set_xlabel(column)
+                ax.set_ylabel("Count")
+                ax.tick_params(
+                    axis="x",
+                    rotation=rotation,
+                )
+
+                for bar, count, percentage in zip(
+                    bars,
+                    distribution["count"],
+                    distribution["percentage"],
+                ):
+                    if show_percentage:
+                        label = (
+                            f"{count}\n"
+                            f"({percentage:.1f}%)"
+                        )
+                    else:
+                        label = str(count)
+
+                    ax.text(
+                        bar.get_x()
+                        + bar.get_width() / 2,
+                        bar.get_height(),
+                        label,
+                        ha="center",
+                        va="bottom",
+                    )
+
+                ax.margins(y=0.2)
+
+                fig.tight_layout()
+                if pdf is not None:
+                    pdf.savefig(fig)
+                else:
+                    plt.show()
+
+    if pdf is not None:
+        pdf.close()
+
+    return results
