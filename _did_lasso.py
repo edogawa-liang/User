@@ -36,8 +36,72 @@ import pandas as pd
 from sklearn.linear_model import Lasso
 from sklearn.model_selection import GroupKFold
 
-from did_utils import residualize_twfe, unique_list
 
+def unique_list(seq):
+    out = []
+    for x in seq:
+        if x not in out:
+            out.append(x)
+    return out
+
+def weighted_group_mean(frame, cols, group_col, weight_col):
+    w = frame[weight_col].astype(float)
+    tmp = frame[cols].multiply(w, axis=0)
+
+    numerator = tmp.groupby(frame[group_col]).sum()
+    denominator = w.groupby(frame[group_col]).sum()
+
+    return numerator.div(denominator, axis=0)
+
+def residualize_twfe(
+    data,
+    cols,
+    entity_col="entity_id",
+    time_col="month_id",
+    weight_col="match_weight",
+    keep_cols=None,
+    max_iter=100,
+    tol=1e-10
+):
+    if keep_cols is None:
+        keep_cols = []
+
+    base_cols = unique_list([entity_col, time_col, weight_col] + keep_cols + cols)
+
+    work = data[base_cols].copy()
+    work = work.dropna(subset=cols + [entity_col, time_col, weight_col])
+
+    R = work[cols].astype(float).copy()
+
+    for _ in range(max_iter):
+        old_values = R.values.copy()
+
+        temp = pd.concat(
+            [work[[entity_col, weight_col]].reset_index(drop=True), R.reset_index(drop=True)],
+            axis=1
+        )
+
+        entity_means = weighted_group_mean(temp, cols, entity_col, weight_col)
+        R -= entity_means.reindex(work[entity_col]).to_numpy()
+
+        temp = pd.concat(
+            [work[[time_col, weight_col]].reset_index(drop=True), R.reset_index(drop=True)],
+            axis=1
+        )
+
+        time_means = weighted_group_mean(temp, cols, time_col, weight_col)
+        R -= time_means.reindex(work[time_col]).to_numpy()
+
+        diff = np.nanmax(np.abs(R.values - old_values))
+
+        if diff < tol:
+            break
+
+    R.index = work.index
+
+    return work, R
+
+# ----------------------------------------------------------------
 
 @dataclass
 class LassoDIDModel:
