@@ -1,3 +1,6 @@
+# cronbach_alpha_check
+# factor analysis
+
 # pip install factor-analyzer
 
 from typing import Any, Optional, Sequence
