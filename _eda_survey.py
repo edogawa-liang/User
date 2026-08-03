@@ -9,6 +9,16 @@ import textwrap
 from matplotlib.backends.backend_pdf import PdfPages
 
 
+def wrap_title(
+    column: str,
+    english: str,
+    width: int = 50,
+) -> str:
+    return textwrap.fill(
+        f"{column}: {english}",
+        width=width,
+    )
+
 def _select_columns(
     df: pd.DataFrame,
     columns: Optional[Sequence[str]] = None,
@@ -350,8 +360,9 @@ def analyze_column_distributions(
                 )
 
                 ax.set_title(
-                    f"{column}: {english}"
+                    wrap_title(column, english)
                 )
+                                
                 ax.set_ylabel(column)
                 ax.set_xticks([1])
                 ax.set_xticklabels([column])
@@ -466,7 +477,7 @@ def analyze_column_distributions(
                 )
 
                 ax.set_title(
-                    f"{column}: {english}"
+                    wrap_title(column, english)
                 )
                 ax.set_xlabel("Month")
                 ax.set_ylabel("Count")
@@ -591,7 +602,7 @@ def analyze_column_distributions(
                 )
 
                 ax.set_title(
-                    f"{column}: {english}"
+                    wrap_title(column, english)
                 )
                 ax.set_xlabel(column)
                 ax.set_ylabel("Count")
