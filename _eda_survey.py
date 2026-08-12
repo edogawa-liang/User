@@ -71,6 +71,43 @@ def _create_type_dict(
     )
 
 
+from typing import Optional, Sequence
+
+import pandas as pd
+
+
+DEFAULT_SURVEY_COLUMN_ORDER = [
+    "Q1", "Q2", "Q3", "Q4",
+    "Q5a", "Q5b", "Q5c", "Q5d", "Q5e", "Q5f",
+    "Q6", "Q7", "Q8", "Q8a", "Q8b",
+    "Q9a", "Q9b", "Q9c", "Q9d", "Q9e", "Q9f", "Q9g",
+    "Q10a", "Q10b", "Q10c", "Q10d", "Q10e", "Q10f", "Q10g",
+    "Q11", "Q12", "Q13", "Q14",
+    "Q16_1", "Q16_2", "Q16_3", "Q16_4",
+    "Q17", "Q18", "Q19",
+    "Q30", "Q31", "Q32", "Q33", "Q34", "Q35",
+    "Q36", "Q37", "Q38", "Q39",
+    "Q40", "Q41", "Q42", "Q43", "Q44", "Q45", "Q46",
+    "Q49", "Q50", "Q51", "Q52", "Q53",
+    "Q55", "Q56", "Q57", "Q58", "Q59",
+    "Q5_annan", "Q9_annan", "Q10_annan", "Q19_annan",
+    "Respondent_name",
+    "Answer_created",
+    "Answer_complete",
+    "ID",
+    "Anläggningort",
+    "Ålder",
+    "Kön",
+    "Leverantör",
+    "Antalanl",
+    "Normaltariff",
+    "Tidsindelad14kW",
+    "Tidsindelad43kW_Villa",
+    "Tidsindelad6kW",
+    "Max63A",
+]
+
+
 def summarize_columns(
     df: pd.DataFrame,
     survey_column_df: pd.DataFrame,
@@ -79,25 +116,39 @@ def summarize_columns(
     type_column: str = "Type",
     english_column: str = "English",
     include_na: bool = True,
+    column_order: Optional[Sequence[str]] = None,
 ) -> pd.DataFrame:
     """
     Summarize columns according to survey_column_df["Type"].
 
     Cat., Ord., Text:
-    - Return all unique values
+        - Return all unique values
 
     Cont.:
-    - Minimum
-    - Maximum
-    - Mean
-    - Median
-    - 75th percentile
+        - Minimum
+        - Maximum
+        - Mean
+        - Median
+        - 75th percentile
 
     Date:
-    - Minimum date
-    - Maximum date
-    - Unique months
+        - Minimum date
+        - Maximum date
+        - Unique months
+
+    Columns not found in survey_column_df:
+        - english = None
+        - type = None
+        - n_missing, n_unique, and unique_values are calculated
+        - placed at the end of the summary
+
+    Column order:
+        - Uses DEFAULT_SURVEY_COLUMN_ORDER by default.
+        - Columns not included in the order are placed at the end.
+        - Columns listed in the order but absent from the DataFrame
+          are silently ignored.
     """
+
     selected_columns = _select_columns(
         df=df,
         columns=columns,
@@ -114,29 +165,43 @@ def summarize_columns(
         .set_index(question_column)[english_column]
         .to_dict()
     )
-    
+
     results = []
 
     for column in selected_columns:
-        if column not in type_dict:
-            print(
-                f"Warning: '{column}' is not found in "
-                "survey_column_df. Skipped."
-            )
-            continue
 
         series = df[column]
-        question_type = str(type_dict[column]).strip()
-        english = english_dict[column]
+
+        # ====================================================
+        # Get metadata
+        # ====================================================
+
+        if column in type_dict:
+            question_type = str(
+                type_dict[column]
+            ).strip()
+
+            english = english_dict.get(
+                column,
+                None,
+            )
+
+        else:
+            # New variable not defined in survey_column_df
+            question_type = None
+            english = None
+
+        # ====================================================
+        # Basic summary
+        # ====================================================
 
         result = {
             "column": column,
             "english": english,
             "type": question_type,
-            "dtype": str(series.dtype),
-            "n_rows": len(series),
-            "n_valid": int(series.notna().sum()),
-            "n_missing": int(series.isna().sum()),
+            "n_missing": int(
+                series.isna().sum()
+            ),
             "n_unique": int(
                 series.nunique(
                     dropna=not include_na
@@ -150,30 +215,59 @@ def summarize_columns(
             "percentile_75": None,
         }
 
+        # ====================================================
+        # Continuous
+        # ====================================================
+
         if question_type == "Cont.":
+
             numeric_series = pd.to_numeric(
                 series,
                 errors="coerce",
             ).dropna()
 
             if not numeric_series.empty:
-                result["minimum"] = numeric_series.min()
-                result["maximum"] = numeric_series.max()
-                result["mean"] = numeric_series.mean()
-                result["median"] = numeric_series.median()
+
+                result["minimum"] = (
+                    numeric_series.min()
+                )
+
+                result["maximum"] = (
+                    numeric_series.max()
+                )
+
+                result["mean"] = (
+                    numeric_series.mean()
+                )
+
+                result["median"] = (
+                    numeric_series.median()
+                )
+
                 result["percentile_75"] = (
                     numeric_series.quantile(0.75)
                 )
 
+        # ====================================================
+        # Date
+        # ====================================================
+
         elif question_type == "Date":
+
             date_series = pd.to_datetime(
                 series,
                 errors="coerce",
             ).dropna()
 
             if not date_series.empty:
-                result["minimum"] = date_series.min()
-                result["maximum"] = date_series.max()
+
+                result["minimum"] = (
+                    date_series.min()
+                )
+
+                result["maximum"] = (
+                    date_series.max()
+                )
 
                 result["unique_values"] = (
                     date_series
@@ -184,17 +278,59 @@ def summarize_columns(
                     .tolist()
                 )
 
-        else:
-            # Cat., Ord., Text
+        # ====================================================
+        # Cat., Ord., Text
+        # ====================================================
+
+        elif question_type in {
+            "Cat.",
+            "Ord.",
+            "Text",
+        }:
+
             if include_na:
+
                 result["unique_values"] = (
                     series
                     .astype("object")
-                    .where(series.notna(), "Missing")
+                    .where(
+                        series.notna(),
+                        "Missing",
+                    )
                     .drop_duplicates()
                     .tolist()
                 )
+
             else:
+
+                result["unique_values"] = (
+                    series
+                    .dropna()
+                    .drop_duplicates()
+                    .tolist()
+                )
+
+        # ====================================================
+        # New / unknown variables
+        # ====================================================
+
+        else:
+
+            if include_na:
+
+                result["unique_values"] = (
+                    series
+                    .astype("object")
+                    .where(
+                        series.notna(),
+                        "Missing",
+                    )
+                    .drop_duplicates()
+                    .tolist()
+                )
+
+            else:
+
                 result["unique_values"] = (
                     series
                     .dropna()
@@ -204,7 +340,64 @@ def summarize_columns(
 
         results.append(result)
 
-    return pd.DataFrame(results)
+    # ========================================================
+    # Create summary DataFrame
+    # ========================================================
+
+    summary_df = pd.DataFrame(results)
+
+    if summary_df.empty:
+        return summary_df
+
+    # ========================================================
+    # Sort columns
+    # ========================================================
+
+    if column_order is None:
+        column_order = DEFAULT_SURVEY_COLUMN_ORDER
+
+    existing_columns = (
+        summary_df["column"]
+        .tolist()
+    )
+
+    # Columns defined in the default/custom order
+    ordered_columns = [
+        column
+        for column in column_order
+        if column in existing_columns
+    ]
+
+    # New / unspecified columns -> end
+    remaining_columns = [
+        column
+        for column in existing_columns
+        if column not in column_order
+    ]
+
+    final_order = (
+        ordered_columns
+        + remaining_columns
+    )
+
+    order_mapping = {
+        column: index
+        for index, column in enumerate(final_order)
+    }
+
+    summary_df["_sort_order"] = (
+        summary_df["column"]
+        .map(order_mapping)
+    )
+
+    summary_df = (
+        summary_df
+        .sort_values("_sort_order")
+        .drop(columns="_sort_order")
+        .reset_index(drop=True)
+    )
+
+    return summary_df
 
 
 def analyze_column_distributions(
