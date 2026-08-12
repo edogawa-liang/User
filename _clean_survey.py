@@ -132,9 +132,14 @@ def rename_columns_from_mapping(
     return result_df
 
 
+from typing import Sequence
+import pandas as pd
+
+
 def drop_columns(
     df: pd.DataFrame,
     columns: Sequence[str],
+    drop_prefix: bool = False,
 ) -> pd.DataFrame:
     """
     Drop specified columns.
@@ -147,15 +152,33 @@ def drop_columns(
     columns : sequence of str
         Columns to remove.
 
+        If drop_prefix=False, only exact column names are removed.
+
+        If drop_prefix=True, all columns starting with any of the
+        specified strings are removed.
+
+    drop_prefix : bool, default False
+        Whether to treat `columns` as prefixes.
+
     Returns
     -------
     pandas.DataFrame
         DataFrame with the specified columns removed.
     """
+
+    if drop_prefix:
+        columns_to_drop = [
+            col
+            for col in df.columns
+            if any(col.startswith(prefix) for prefix in columns)
+        ]
+    else:
+        columns_to_drop = list(columns)
+
     return df.drop(
-    columns=columns,
-    errors="ignore",
-)
+        columns=columns_to_drop,
+        errors="ignore",
+    )
 
 
 import re

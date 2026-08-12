@@ -838,3 +838,48 @@ def analyze_column_distributions(
         pdf.close()
 
     return results
+
+
+
+
+def print_crosstabs(
+    df: pd.DataFrame,
+    columns: Sequence[str],
+    treatment_col: str = "treatment",
+    margins: bool = True,
+) -> None:
+    """
+    Print crosstabs between selected columns and treatment.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Input DataFrame.
+
+    columns : sequence of str
+        Columns to check.
+
+    treatment_col : str, default "treatment"
+        Treatment indicator column.
+
+    margins : bool, default True
+        Whether to include row/column totals.
+    """
+
+    for col in columns:
+
+        if col not in df.columns:
+            print(f"\n[Skipped] Column not found: {col}")
+            continue
+
+        print("\n" + "=" * 60)
+        print(f"{col} × {treatment_col}")
+        print("=" * 60)
+
+        table = pd.crosstab(
+            df[col],
+            df[treatment_col],
+            margins=margins,
+        )
+
+        print(table)
