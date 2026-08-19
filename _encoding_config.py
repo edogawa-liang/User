@@ -54,8 +54,10 @@ Q45_MAPPING = {
 # 3. SPECIAL BINARY
 #
 # Q11-Q14:
-# "No, but planning within two years" is still coded as 0
-# because these variables represent CURRENT ownership.
+# 1   = currently owns / has
+# 0.5 = does not currently own, but plans within two years
+# 0   = does not own / have
+# NA  = Unknown / Missing
 # ============================================================
 
 CURRENT_OWNERSHIP_COLUMNS = [
@@ -261,7 +263,6 @@ already_binary_columns = [
     "Q10g",
 
     # Yes / No questions
-    "Q11",
     "Q12",
     "Q13",
     "Q14",

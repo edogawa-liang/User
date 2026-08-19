@@ -515,3 +515,314 @@ def check_survey_balance(
         figure.tight_layout()
 
     return balance_table, figure
+
+
+
+
+import numpy as np
+import pandas as pd
+import statsmodels.api as sm
+
+
+def calculate_propensity_weights(
+    data: pd.DataFrame,
+    treatment_col: str,
+    covariates: list[str],
+    estimand: str = "ATT",
+    propensity_col: str = "propensity_score",
+    weight_col: str = "propensity_weight",
+    clip: float = 1e-6,
+):
+    """
+    Estimate propensity scores using logistic regression
+    and construct propensity-score weights.
+
+    Parameters
+    ----------
+    data : pd.DataFrame
+        Analysis dataset.
+
+    treatment_col : str
+        Binary treatment indicator coded 0/1.
+
+    covariates : list[str]
+        Pre-treatment covariates used to estimate
+        the propensity score.
+
+    estimand : {"ATT", "ATE", "OVERLAP"}
+        Target estimand / weighting scheme.
+
+        ATT:
+            treated weight = 1
+            control weight = e(X) / (1 - e(X))
+
+        ATE:
+            treated weight = 1 / e(X)
+            control weight = 1 / (1 - e(X))
+
+        OVERLAP:
+            treated weight = 1 - e(X)
+            control weight = e(X)
+
+    propensity_col : str
+        Name of propensity-score column.
+
+    weight_col : str
+        Name of weight column.
+
+    clip : float
+        Numerical protection against propensity
+        scores exactly equal to 0 or 1.
+
+    Returns
+    -------
+    weighted_data : pd.DataFrame
+        Original data with propensity score and weights.
+
+    model :
+        Fitted statsmodels logistic regression model.
+    """
+
+    df = data.copy()
+
+    # --------------------------------------------------------
+    # 1. Validate columns
+    # --------------------------------------------------------
+
+    required = [treatment_col] + list(covariates)
+
+    missing = [
+        col for col in required
+        if col not in df.columns
+    ]
+
+    if missing:
+        raise KeyError(
+            f"Missing columns: {missing}"
+        )
+
+    # --------------------------------------------------------
+    # 2. Validate treatment
+    # --------------------------------------------------------
+
+    treatment = pd.to_numeric(
+        df[treatment_col],
+        errors="coerce",
+    )
+
+    if treatment.isna().any():
+        raise ValueError(
+            "Treatment contains missing or non-numeric values."
+        )
+
+    treatment_values = set(treatment.unique())
+
+    if not treatment_values.issubset({0, 1}):
+        raise ValueError(
+            f"{treatment_col!r} must be coded 0/1. "
+            f"Observed values: {sorted(treatment_values)}"
+        )
+
+    df[treatment_col] = treatment.astype(int)
+
+    # --------------------------------------------------------
+    # 3. Prepare X
+    # --------------------------------------------------------
+
+    X = df[covariates].copy()
+
+    # Convert everything to numeric
+    for col in covariates:
+        X[col] = pd.to_numeric(
+            X[col],
+            errors="coerce",
+        )
+
+    if X.isna().any().any():
+        bad_cols = X.columns[
+            X.isna().any()
+        ].tolist()
+
+        raise ValueError(
+            "Covariates contain missing/non-numeric values. "
+            f"Problem columns: {bad_cols}"
+        )
+
+    # Add intercept
+    X = sm.add_constant(
+        X,
+        has_constant="add",
+    )
+
+    y = df[treatment_col]
+
+    # --------------------------------------------------------
+    # 4. Estimate propensity score
+    # --------------------------------------------------------
+
+    model = sm.GLM(
+        y,
+        X,
+        family=sm.families.Binomial(),
+    ).fit()
+
+    propensity_score = model.predict(X)
+
+    # Numerical protection only
+    propensity_score = np.clip(
+        propensity_score,
+        clip,
+        1 - clip,
+    )
+
+    df[propensity_col] = propensity_score
+
+    # --------------------------------------------------------
+    # 5. Construct weights
+    # --------------------------------------------------------
+
+    estimand = estimand.upper()
+
+    t = df[treatment_col].to_numpy()
+    ps = df[propensity_col].to_numpy()
+
+    if estimand == "ATT":
+
+        weights = np.where(
+            t == 1,
+            1.0,
+            ps / (1 - ps),
+        )
+
+    elif estimand == "ATE":
+
+        weights = np.where(
+            t == 1,
+            1 / ps,
+            1 / (1 - ps),
+        )
+
+    elif estimand == "OVERLAP":
+
+        weights = np.where(
+            t == 1,
+            1 - ps,
+            ps,
+        )
+
+    else:
+        raise ValueError(
+            "estimand must be one of "
+            "{'ATT', 'ATE', 'OVERLAP'}."
+        )
+
+    df[weight_col] = weights
+
+    # --------------------------------------------------------
+    # 6. Basic diagnostics
+    # --------------------------------------------------------
+
+    treated_ps = df.loc[
+        df[treatment_col] == 1,
+        propensity_col,
+    ]
+
+    control_ps = df.loc[
+        df[treatment_col] == 0,
+        propensity_col,
+    ]
+
+    print(f"Estimand: {estimand}")
+    print()
+    print("Propensity score:")
+    print(
+        df.groupby(treatment_col)[propensity_col]
+        .describe()[["mean", "std", "min", "max"]]
+    )
+
+    print()
+    print("Weight:")
+    print(
+        df.groupby(treatment_col)[weight_col]
+        .describe()[["mean", "std", "min", "max"]]
+    )
+
+    print()
+    print(
+        "Observed PS range, treated: "
+        f"{treated_ps.min():.4f} - {treated_ps.max():.4f}"
+    )
+    print(
+        "Observed PS range, control: "
+        f"{control_ps.min():.4f} - {control_ps.max():.4f}"
+    )
+
+    return df, model
+
+
+import matplotlib.pyplot as plt
+
+
+def plot_propensity_score_distribution(
+    data,
+    treatment_col="treatment",
+    propensity_col="propensity_score",
+    bins=30,
+    figsize=(8, 5),
+):
+    """
+    Plot propensity score distributions for
+    treated and control groups.
+
+    Parameters
+    ----------
+    data : pd.DataFrame
+        DataFrame containing treatment and propensity scores.
+
+    treatment_col : str
+        Binary treatment indicator (0 = control, 1 = treated).
+
+    propensity_col : str
+        Column containing estimated propensity scores.
+
+    bins : int
+        Number of histogram bins.
+
+    figsize : tuple
+        Figure size.
+    """
+
+    treated = data.loc[
+        data[treatment_col] == 1,
+        propensity_col
+    ]
+
+    control = data.loc[
+        data[treatment_col] == 0,
+        propensity_col
+    ]
+
+    plt.figure(figsize=figsize)
+
+    plt.hist(
+        control,
+        bins=bins,
+        alpha=0.5,
+        density=True,
+        label="Control",
+    )
+
+    plt.hist(
+        treated,
+        bins=bins,
+        alpha=0.5,
+        density=True,
+        label="Treated",
+    )
+
+    plt.xlabel("Propensity score")
+    plt.ylabel("Density")
+    plt.title("Propensity Score Distribution")
+    plt.legend()
+
+    plt.show()

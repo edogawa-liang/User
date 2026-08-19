@@ -415,6 +415,8 @@ def analyze_column_distributions(
     show_plots: bool = True,
     print_summary: bool = True,
     pdf_path: Optional[str] = None,
+    tariff_column: Optional[str] = None,
+    split_by_tariff: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """
     Analyze and plot columns according to survey_column_df["Type"].
@@ -463,6 +465,34 @@ def analyze_column_distributions(
 
     pdf = PdfPages(pdf_path) if pdf_path else None
     results: dict[str, dict[str, Any]] = {}
+
+    tariff_mask = None
+    if split_by_tariff:
+        if tariff_column is None:
+            raise ValueError(
+                "tariff_column must be provided when "
+                "split_by_tariff=True."
+            )
+
+        if tariff_column not in df.columns:
+            raise ValueError(
+                f"Tariff column '{tariff_column}' is not found in df."
+            )
+
+        tariff_values = df[tariff_column]
+
+        # Boolean tariff column: True = tariff, False = no tariff.
+        # For other column types: non-missing = tariff.
+        if pd.api.types.is_bool_dtype(tariff_values):
+            tariff_mask = tariff_values.fillna(False)
+        else:
+            tariff_mask = tariff_values.notna()
+
+        # Use tariff only for grouping, not as an EDA variable itself.
+        selected_columns = [
+            col for col in selected_columns
+            if col != tariff_column
+        ]
 
     for column in selected_columns:
         if column not in type_dict:
@@ -547,18 +577,44 @@ def analyze_column_distributions(
                     figsize=figsize
                 )
 
-                ax.boxplot(
-                    numeric_series,
-                    vert=True,
-                )
+                if split_by_tariff:
+                    numeric_all = pd.to_numeric(
+                        series,
+                        errors="coerce",
+                    )
+
+                    tariff_numeric = numeric_all[
+                        tariff_mask
+                    ].dropna()
+
+                    no_tariff_numeric = numeric_all[
+                        ~tariff_mask
+                    ].dropna()
+
+                    ax.boxplot(
+                        [
+                            tariff_numeric,
+                            no_tariff_numeric,
+                        ],
+                        vert=True,
+                    )
+                    ax.set_xticks([1, 2])
+                    ax.set_xticklabels(
+                        ["Tariff", "No tariff"]
+                    )
+                else:
+                    ax.boxplot(
+                        numeric_series,
+                        vert=True,
+                    )
+                    ax.set_xticks([1])
+                    ax.set_xticklabels([column])
 
                 ax.set_title(
                     wrap_title(column, english)
                 )
-                                
+
                 ax.set_ylabel(column)
-                ax.set_xticks([1])
-                ax.set_xticklabels([column])
 
                 fig.tight_layout()
                 if pdf is not None:
@@ -789,42 +845,129 @@ def analyze_column_distributions(
                     for label in distribution["value"]
                 ]
 
-                bars = ax.bar(
-                    wrapped_labels,
-                    distribution["count"],
-                )
+                if split_by_tariff:
+                    categories = list(
+                        distribution["value"]
+                    )
+
+                    tariff_counts = (
+                        categorical_series[tariff_mask]
+                        .value_counts(dropna=False)
+                        .reindex(categories, fill_value=0)
+                    )
+
+                    no_tariff_counts = (
+                        categorical_series[~tariff_mask]
+                        .value_counts(dropna=False)
+                        .reindex(categories, fill_value=0)
+                    )
+
+                    x = list(range(len(categories)))
+                    width = 0.38
+
+                    bars_tariff = ax.bar(
+                        [i - width / 2 for i in x],
+                        tariff_counts.values,
+                        width,
+                        label="Tariff",
+                    )
+
+                    bars_no_tariff = ax.bar(
+                        [i + width / 2 for i in x],
+                        no_tariff_counts.values,
+                        width,
+                        label="No tariff",
+                    )
+
+                    ax.set_xticks(x)
+                    ax.set_xticklabels(
+                        wrapped_labels,
+                        rotation=rotation,
+                    )
+                    ax.legend()
+
+                    tariff_total = tariff_counts.sum()
+                    no_tariff_total = no_tariff_counts.sum()
+
+                    for bar, count in zip(
+                        bars_tariff,
+                        tariff_counts.values,
+                    ):
+                        if show_percentage and tariff_total > 0:
+                            percentage = count / tariff_total * 100
+                            label = (
+                                f"{count}\n"
+                                f"({percentage:.1f}%)"
+                            )
+                        else:
+                            label = str(count)
+
+                        ax.text(
+                            bar.get_x() + bar.get_width() / 2,
+                            bar.get_height(),
+                            label,
+                            ha="center",
+                            va="bottom",
+                        )
+
+                    for bar, count in zip(
+                        bars_no_tariff,
+                        no_tariff_counts.values,
+                    ):
+                        if show_percentage and no_tariff_total > 0:
+                            percentage = count / no_tariff_total * 100
+                            label = (
+                                f"{count}\n"
+                                f"({percentage:.1f}%)"
+                            )
+                        else:
+                            label = str(count)
+
+                        ax.text(
+                            bar.get_x() + bar.get_width() / 2,
+                            bar.get_height(),
+                            label,
+                            ha="center",
+                            va="bottom",
+                        )
+
+                else:
+                    bars = ax.bar(
+                        wrapped_labels,
+                        distribution["count"],
+                    )
+
+                    ax.tick_params(
+                        axis="x",
+                        rotation=rotation,
+                    )
+
+                    for bar, count, percentage in zip(
+                        bars,
+                        distribution["count"],
+                        distribution["percentage"],
+                    ):
+                        if show_percentage:
+                            label = (
+                                f"{count}\n"
+                                f"({percentage:.1f}%)"
+                            )
+                        else:
+                            label = str(count)
+
+                        ax.text(
+                            bar.get_x() + bar.get_width() / 2,
+                            bar.get_height(),
+                            label,
+                            ha="center",
+                            va="bottom",
+                        )
 
                 ax.set_title(
                     wrap_title(column, english)
                 )
                 ax.set_xlabel(column)
                 ax.set_ylabel("Count")
-                ax.tick_params(
-                    axis="x",
-                    rotation=rotation,
-                )
-
-                for bar, count, percentage in zip(
-                    bars,
-                    distribution["count"],
-                    distribution["percentage"],
-                ):
-                    if show_percentage:
-                        label = (
-                            f"{count}\n"
-                            f"({percentage:.1f}%)"
-                        )
-                    else:
-                        label = str(count)
-
-                    ax.text(
-                        bar.get_x()
-                        + bar.get_width() / 2,
-                        bar.get_height(),
-                        label,
-                        ha="center",
-                        va="bottom",
-                    )
 
                 ax.margins(y=0.2)
 

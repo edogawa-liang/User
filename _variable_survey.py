@@ -13,6 +13,7 @@
 from typing import Any, Optional, Sequence, Iterable, Literal
 import pandas as pd
 import numpy as np
+from scipy import stats
 
 
 
@@ -60,56 +61,90 @@ def merge_columns(
     method: str,
     new_column: str,
 ) -> pd.DataFrame:
-    """
-    Merge multiple columns into a new column.
 
-    Parameters
-    ----------
-    df : pandas.DataFrame
-        Input DataFrame.
-
-    columns : sequence of str
-        Columns to merge.
-
-    method : str
-        Merge method.
-        Currently supported:
-        - "mean"
-
-    new_column : str
-        Name of the new column.
-
-    Returns
-    -------
-    pandas.DataFrame
-        DataFrame with the merged column.
-    """
     df = df.copy()
 
     if method == "mean":
-        numeric_df = (
-            df[columns]
-            .astype(str)
-            .str.extract(r"^(\d+)")
-            .astype(float)
+        df[new_column] = (
+            df[list(columns)]
+            .apply(pd.to_numeric, errors="coerce")
+            .mean(axis=1)
         )
-
-        df[new_column] = numeric_df.mean(axis=1)
-
     else:
         raise ValueError(
             f"Unsupported method: {method}"
         )
 
-    df = df.drop(columns=columns)
-
-    return df
+    return df.drop(columns=list(columns))
 
 
+import pandas as pd
+import numpy as np
+from scipy import stats
 
-# missing
+def check_post_treatment(data, variable):
+    """
+    Compare a transformed model variable between respondents who completed
+    the survey before vs. on/after their tariff start date.
 
-from typing import Optional, Sequence
+    PreSurvey = 1: survey completed before tariff start
+    PreSurvey = 0: survey completed on/after tariff start
 
+    All variables are assumed to have already been encoded/transformed
+    for use in the final model.
 
+    Welch's t-test is used to compare the two groups.
 
+    This is a diagnostic check for possible post-treatment measurement.
+    It does NOT establish that the tariff caused the difference.
+    """
+
+    # Keep only observations with non-missing values
+    df = data[["PreSurvey", variable]].dropna().copy()
+
+    if df.empty:
+        return {
+            "variable": variable,
+            "error": "No non-missing observations"
+        }
+
+    # Split into survey-before-tariff and survey-after-tariff groups
+    before = df.loc[
+        df["PreSurvey"] == 1,
+        variable
+    ]
+
+    after = df.loc[
+        df["PreSurvey"] == 0,
+        variable
+    ]
+
+    # Both groups must contain observations
+    if len(before) == 0 or len(after) == 0:
+        return {
+            "variable": variable,
+            "n_before": len(before),
+            "n_after": len(after),
+            "error": "One PreSurvey group has no observations"
+        }
+
+    # Welch's two-sample t-test
+    t_stat, p_value = stats.ttest_ind(
+        after,
+        before,
+        equal_var=False,
+        nan_policy="omit"
+    )
+
+    return {
+        "variable": variable,
+        "n_before": len(before),
+        "n_after": len(after),
+        "mean_before": round(before.mean(), 4),
+        "mean_after": round(after.mean(), 4),
+        "difference_after_minus_before": round(
+            after.mean() - before.mean(), 4
+        ),
+        "t_stat": round(t_stat, 4),
+        "p_value": round(p_value, 4)
+    }

@@ -105,6 +105,7 @@ def encode_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     # Unknown -> NA
     # ========================================================
 
+
     for column in CURRENT_OWNERSHIP_COLUMNS:
 
         if column not in df.columns:
@@ -118,14 +119,19 @@ def encode_dataframe(df: pd.DataFrame) -> pd.DataFrame:
         encoded = pd.Series(
             pd.NA,
             index=df.index,
-            dtype="Int64",
+            dtype="Float64",
         )
 
-        encoded.loc[s == "ja"] = 1
+        # Currently owns
+        encoded.loc[s == "ja"] = 1.0
 
+        # Explicit no
+        encoded.loc[s == "nej"] = 0.0
+
+        # Does not currently own, but plans within two years
         encoded.loc[
-            s.str.startswith("nej", na=False)
-        ] = 0
+            s.str.startswith("nej, men", na=False)
+        ] = 0.5
 
         df[column] = encoded
 
