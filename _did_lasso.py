@@ -1,4 +1,113 @@
 # DiD model
+from __future__ import annotations
+import time
+
+# ============================================================
+# Transform event time
+# ============================================================
+
+def transform_event_time_for_matching(
+    df,
+    cohort_col="cohort",
+    event_col="event_time",
+    target_months=[1, 2, 3, 11, 12],
+    pre_start=-1,
+    new_event_col="new_event_time"
+):
+    df = df.copy()
+
+    if pd.api.types.is_period_dtype(df[cohort_col]):
+        cohort_date = df[cohort_col].dt.to_timestamp()
+    else:
+        cohort_date = pd.to_datetime(df[cohort_col], errors="coerce")
+
+    df["cohort_month"] = cohort_date.dt.month
+
+    df["cohort_event_month"] = (
+        (df["cohort_month"] + df[event_col] - 1) % 12
+    ) + 1
+
+    df["target_month_flag"] = (
+        df["cohort_event_month"].isin(target_months).astype(int)
+    )
+
+    df[new_event_col] = pd.NA
+
+    def reindex(g):
+        g = g.copy()
+
+        pre_times = (
+            g.loc[
+                (g[event_col] < 0) &
+                (g["target_month_flag"] == 1),
+                event_col
+            ]
+            .drop_duplicates()
+            .sort_values(ascending=False)
+            .tolist()
+        )
+
+        pre_map = {
+            old_t: new_t
+            for old_t, new_t in zip(
+                pre_times,
+                range(pre_start, pre_start - len(pre_times), -1)
+            )
+        }
+
+        post_times = (
+            g.loc[
+                (g[event_col] >= 0) &
+                (g["target_month_flag"] == 1),
+                event_col
+            ]
+            .drop_duplicates()
+            .sort_values()
+            .tolist()
+        )
+
+        post_map = {
+            old_t: new_t
+            for old_t, new_t in zip(
+                post_times,
+                range(0, len(post_times))
+            )
+        }
+
+        time_map = {**pre_map, **post_map}
+
+        g.loc[g[event_col].isin(time_map.keys()), new_event_col] = (
+            g.loc[g[event_col].isin(time_map.keys()), event_col].map(time_map)
+        )
+
+        return g
+
+    df = df.groupby(cohort_col, group_keys=False).apply(reindex)
+    df[new_event_col] = df[new_event_col].astype("Int64")
+
+    return df
+
+
+
+def prepare_high_price_timing(df):
+    df = transform_event_time_for_matching(
+        df,
+        cohort_col="cohort",
+        event_col="event_time",
+        target_months=[1, 2, 3, 11, 12],
+        pre_start=-1,
+        new_event_col="new_event_time"
+    )
+
+    df = df.dropna(subset=["new_event_time"]).copy()
+    df["new_event_time"] = df["new_event_time"].astype(int)
+
+    df["post"] = (df["new_event_time"] >= 0).astype(int)
+    df["D"] = df["treatment_x"] * df["post"]
+
+    return df
+
+
 
 # 1. Lasso (variable selection) 
 
@@ -41,7 +150,6 @@ shrunken estimates and should not be reported as final DID effects.
 Use a separate post-Lasso DID model for inference.
 """
 
-from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Iterable, Literal, Sequence
@@ -575,7 +683,29 @@ def _calculate_coefficient_path(
     """Calculate standardized and original-scale coefficient paths."""
     rows = []
 
-    for alpha in alphas:
+    start_time = time.time()
+    total = len(alphas)
+
+    for i, alpha in enumerate(alphas, start=1):
+
+        elapsed = time.time() - start_time
+
+        if i > 1:
+            avg_time = elapsed / (i - 1)
+            remaining = avg_time * (total - i + 1)
+
+            print(
+                f"[Lasso {i}/{total}] "
+                f"alpha={alpha:.6g} | "
+                f"elapsed={elapsed/60:.1f} min | "
+                f"ETA={remaining/60:.1f} min"
+            )
+        else:
+            print(
+                f"[Lasso {i}/{total}] "
+                f"alpha={alpha:.6g}"
+            )
+
         model = Lasso(
             alpha=float(alpha),
             fit_intercept=False,
@@ -592,18 +722,25 @@ def _calculate_coefficient_path(
         )
 
         standardized_coefficients = model.coef_.copy()
+
         original_coefficients = (
             standardized_coefficients / x_scale
         )
 
+        n_selected = int(
+            np.sum(
+                np.abs(original_coefficients)
+                > coefficient_tolerance
+            )
+        )
+
+        print(
+            f"    → selected {n_selected} variables"
+        )
+
         row = {
             "alpha": float(alpha),
-            "n_selected": int(
-                np.sum(
-                    np.abs(original_coefficients)
-                    > coefficient_tolerance
-                )
-            ),
+            "n_selected": n_selected,
         }
 
         for variable, standardized_coef, original_coef in zip(
@@ -688,6 +825,7 @@ def fit_lasso_did(
     cv_group_col: str = "aID",
     post_col: str = "post",
     treatment_post_col: str = "D",
+    always_keep_columns: Sequence[str] | None = None,
     standardize_survey: bool = True,
     alpha_selection: AlphaSelection = "cv",
     alpha_rule: AlphaRule = "1se",
@@ -785,6 +923,23 @@ def fit_lasso_did(
     survey_columns = unique_list(
         list(survey_columns)
     )
+    if always_keep_columns is None:
+        always_keep_columns = []
+
+    always_keep_columns = unique_list(
+        list(always_keep_columns)
+    )
+
+    # 確保 always_keep 都有包含在 survey_columns
+    missing_keep = [
+        col for col in always_keep_columns
+        if col not in survey_columns
+    ]
+
+    if missing_keep:
+        raise ValueError(
+            f"always_keep_columns not found in survey_columns: {missing_keep}"
+        )
 
     if not survey_columns:
         raise ValueError(
@@ -924,6 +1079,17 @@ def fit_lasso_did(
             treatment_name
         ] = column
 
+    always_keep_interactions = [
+        f"{treatment_post_col}_x_{col}"
+        for col in always_keep_columns
+        if col in valid_survey_columns
+    ]
+
+    lasso_interactions = [
+        name for name in treatment_interactions
+        if name not in always_keep_interactions
+    ]
+
     residualize_columns = unique_list(
         [
             outcome_col,
@@ -945,10 +1111,13 @@ def fit_lasso_did(
     controls = residualized[
         [treatment_post_col]
         + post_interactions
+        + always_keep_interactions
     ].to_numpy(dtype=float)
 
+    treatment_interactions = lasso_interactions
+
     candidate_x = residualized[
-        treatment_interactions
+        lasso_interactions
     ].to_numpy(dtype=float)
 
     y = residualized[
@@ -962,6 +1131,7 @@ def fit_lasso_did(
     groups = work[
         cv_group_col
     ].to_numpy()
+
 
     y_partial, x_partial = _weighted_partial_out(
         y=y,
@@ -1202,9 +1372,11 @@ def fit_lasso_did(
         survey_columns=candidate_variables,
         selected_variables=selected_variables,
         interaction_columns=treatment_interactions,
-        control_columns=[
-            treatment_post_col
-        ] + post_interactions,
+        control_columns=(
+            [treatment_post_col]
+            + post_interactions
+            + always_keep_interactions
+        ),
         cv_results=cv_results,
         coefficient_path=coefficient_path,
         x_lasso=x_lasso,
@@ -1555,13 +1727,19 @@ def select_alpha_by_n_variables(
             f"candidate variables ({len(fitted_model.survey_columns)})."
         )
 
-    path_df = get_lasso_coefficient_path(
-        fitted_model=fitted_model,
-        alphas=alphas,
-        n_alphas=n_alphas,
-        alpha_min_ratio=alpha_min_ratio,
-        coefficient_tolerance=coefficient_tolerance,
-    )
+    if (
+        alphas is None
+        and fitted_model.coefficient_path is not None
+    ):
+        path_df = fitted_model.coefficient_path.copy()
+    else:
+        path_df = get_lasso_coefficient_path(
+            fitted_model=fitted_model,
+            alphas=alphas,
+            n_alphas=n_alphas,
+            alpha_min_ratio=alpha_min_ratio,
+            coefficient_tolerance=coefficient_tolerance,
+        )
 
     selected_alpha = _select_alpha_from_target_count(
         path_df=path_df,
@@ -1676,13 +1854,22 @@ def plot_lasso_coefficient_path(
             "coefficient_scale must be 'standardized' or 'original'."
         )
 
-    path_df = get_lasso_coefficient_path(
-        fitted_model=fitted_model,
-        alphas=alphas,
-        n_alphas=n_alphas,
-        alpha_min_ratio=alpha_min_ratio,
-        coefficient_tolerance=coefficient_tolerance,
-    )
+    if (
+        alphas is None
+        and fitted_model.coefficient_path is not None
+    ):
+        # 直接使用前面 target_count 已經算好的 path
+        path_df = fitted_model.coefficient_path.copy()
+
+    else:
+        # 沒有現成 path 才重新計算
+        path_df = get_lasso_coefficient_path(
+            fitted_model=fitted_model,
+            alphas=alphas,
+            n_alphas=n_alphas,
+            alpha_min_ratio=alpha_min_ratio,
+            coefficient_tolerance=coefficient_tolerance,
+        )
 
     prefix = (
         f"{coefficient_scale}::"
@@ -1726,7 +1913,7 @@ def plot_lasso_coefficient_path(
         )
 
     ax.set_xscale("log")
-    ax.invert_xaxis()
+    # ax.invert_xaxis()
 
     ax.set_xlabel("Lasso alpha")
 
