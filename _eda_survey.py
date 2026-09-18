@@ -1026,3 +1026,157 @@ def print_crosstabs(
         )
 
         print(table)
+
+
+
+
+
+
+def plot_tariff_survey(
+    tariff,
+    survey,
+    tariff_id,
+    survey_id,
+    date_col="Startdatum"
+):
+    tariff = tariff.copy()
+    survey = survey.copy()
+
+    # -------------------------
+    # Clean IDs
+    # -------------------------
+    def clean_id(x):
+        if pd.isna(x):
+            return pd.NA
+
+        x = str(x).strip()
+
+        # Remove ".0" if ID was read as float
+        if x.endswith(".0"):
+            x = x[:-2]
+
+        return x
+
+    tariff[tariff_id] = tariff[tariff_id].apply(clean_id)
+    survey[survey_id] = survey[survey_id].apply(clean_id)
+
+    # -------------------------
+    # Convert date
+    # -------------------------
+    tariff[date_col] = pd.to_datetime(
+        tariff[date_col],
+        errors="coerce"
+    )
+
+    tariff = tariff.dropna(
+        subset=[date_col, tariff_id]
+    )
+
+    # -------------------------
+    # Keep one observation per tariff adopter
+    # Use earliest start date if duplicated
+    # -------------------------
+    tariff = (
+        tariff
+        .sort_values(date_col)
+        .drop_duplicates(subset=tariff_id, keep="first")
+    )
+
+    # -------------------------
+    # Match survey respondents
+    # -------------------------
+    survey_ids = set(
+        survey[survey_id].dropna()
+    )
+
+    tariff["Survey"] = tariff[tariff_id].isin(survey_ids)
+
+    # -------------------------
+    # Create month
+    # -------------------------
+    tariff["Month"] = tariff[date_col].dt.to_period("M")
+
+    # -------------------------
+    # Aggregate by month
+    # -------------------------
+    monthly = (
+        tariff.groupby("Month", observed=True)
+        .agg(
+            Tariff_adopters=(tariff_id, "nunique"),
+            Survey_respondents=("Survey", "sum")
+        )
+        .reset_index()
+    )
+
+    # Survey participation rate
+    monthly["Survey_rate"] = (
+        monthly["Survey_respondents"]
+        / monthly["Tariff_adopters"]
+        * 100
+    )
+
+    monthly["Month_date"] = (
+        monthly["Month"].dt.to_timestamp()
+    )
+
+    # -------------------------
+    # Plot
+    # -------------------------
+    fig, ax = plt.subplots(figsize=(9, 5))
+
+    bar_width = 20
+
+    # All tariff adopters
+    ax.bar(
+        monthly["Month_date"],
+        monthly["Tariff_adopters"],
+        width=bar_width,
+        color="#A9C6DF",
+        label="Tariff adopters"
+    )
+
+    # Survey respondents
+    ax.bar(
+        monthly["Month_date"],
+        monthly["Survey_respondents"],
+        width=bar_width,
+        color="#3F6F9F",
+        label="Survey respondents"
+    )
+
+    # -------------------------
+    # Add participation rate
+    # -------------------------
+    for x, n, rate in zip(
+        monthly["Month_date"],
+        monthly["Survey_respondents"],
+        monthly["Survey_rate"]
+    ):
+        ax.annotate(
+            f"{rate:.1f}%",
+            xy=(x, n),
+            xytext=(0, 5),
+            textcoords="offset points",
+            ha="center",
+            va="bottom",
+            fontsize=9
+        )
+
+    # -------------------------
+    # Labels
+    # -------------------------
+    ax.set_xlabel("Month of tariff adoption")
+    ax.set_ylabel("Number of households")
+
+    ax.set_xticks(monthly["Month_date"])
+    ax.set_xticklabels(
+        monthly["Month_date"].dt.strftime("%b %Y"),
+        rotation=45,
+        ha="right"
+    )
+
+    ax.legend()
+    plt.tight_layout()
+    fig.savefig("eda/tariff_survey_plot.png", dpi=300, bbox_inches="tight")
+    plt.show()
+    
