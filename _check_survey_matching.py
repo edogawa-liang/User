@@ -648,6 +648,7 @@ def calculate_propensity_weights(
             f"Problem columns: {bad_cols}"
         )
 
+    X = X.astype(np.float64)
     # Add intercept
     X = sm.add_constant(
         X,

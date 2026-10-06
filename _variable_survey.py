@@ -64,12 +64,16 @@ def merge_columns(
 
     df = df.copy()
 
+    values = df[list(columns)].apply(
+        pd.to_numeric, errors="coerce"
+    )
+
     if method == "mean":
-        df[new_column] = (
-            df[list(columns)]
-            .apply(pd.to_numeric, errors="coerce")
-            .mean(axis=1)
-        )
+        df[new_column] = values.mean(axis=1)
+
+    elif method == "any":
+        df[new_column] = values.eq(1).any(axis=1).astype(int)
+
     else:
         raise ValueError(
             f"Unsupported method: {method}"

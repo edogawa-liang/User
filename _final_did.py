@@ -18,7 +18,7 @@ def fit_manual_did(
     survey_columns: Sequence[str] = (),
     entity_col: str = "entity_id",
     time_col: str = "month_id",
-    weight_col: str = "match_weight",
+    weight_col: str | None = "match_weight",
     post_col: str = "post",
     treatment_post_col: str = "D",
     cluster_col: str | None = None,
@@ -41,23 +41,41 @@ def fit_manual_did(
         raise ValueError("Each extra_interactions group needs at least two columns.")
     interaction_inputs = list(dict.fromkeys(c for group in extra_interactions for c in group))
     required = list(dict.fromkeys([
-        outcome_col, entity_col, time_col, weight_col, post_col,
-        treatment_post_col, cluster_col, *survey_columns, *interaction_inputs,
+        outcome_col,
+        entity_col,
+        time_col,
+        post_col,
+        treatment_post_col,
+        cluster_col,
+        *survey_columns,
+        *interaction_inputs,
+        *([weight_col] if weight_col is not None else []),
     ]))
     missing = [c for c in required if c not in df.columns]
     if missing:
         raise ValueError(f"Missing columns: {missing}")
     data = df[required].copy()
     numerical = list(dict.fromkeys([
-        outcome_col, weight_col, post_col, treatment_post_col,
-        *survey_columns, *interaction_inputs,
+        outcome_col,
+        post_col,
+        treatment_post_col,
+        *survey_columns,
+        *interaction_inputs,
+        *([weight_col] if weight_col is not None else []),
     ]))
     for c in numerical:
         data[c] = pd.to_numeric(data[c], errors="coerce")
-    data = data.replace([np.inf, -np.inf], np.nan).dropna(subset=required).copy()
-    data = data.loc[data[weight_col] > 0].copy()
+    data = (
+        data.replace([np.inf, -np.inf], np.nan)
+        .dropna(subset=required)
+        .copy()
+    )
+
+    if weight_col is not None:
+        data = data.loc[data[weight_col] > 0].copy()
+
     if data.empty:
-        raise ValueError("No complete observations with positive weights remain.")
+        raise ValueError("No valid observations remain.")
     if data[entity_col].nunique() < 2 or data[time_col].nunique() < 2:
         raise ValueError("At least two entities and two time periods are needed.")
     if data[cluster_col].nunique() < 2:
@@ -66,7 +84,10 @@ def fit_manual_did(
     scaling = {}
     if standardize_survey:
         for c in list(dict.fromkeys([*survey_columns, *interaction_inputs])):
-            w = data[weight_col].to_numpy(dtype=float)
+            if weight_col is not None:
+                w = data[weight_col].to_numpy(dtype=float)
+            else:
+                w = np.ones(len(data), dtype=float)
             v = data[c].to_numpy(dtype=float)
             mean = float(np.average(v, weights=w))
             sd = float(np.sqrt(np.average((v - mean)**2, weights=w)))
@@ -105,17 +126,105 @@ def fit_manual_did(
     X = pd.concat([data[reg_names].reset_index(drop=True),
                    fe.reset_index(drop=True)], axis=1).astype(float)
     y = data[outcome_col].to_numpy(dtype=float)
-    w = data[weight_col].to_numpy(dtype=float)
-    rank = np.linalg.matrix_rank(X.to_numpy() * np.sqrt(w)[:, None])
+    # ============================================================
+    # Weighted / Unweighted estimation
+    # ============================================================
+
+    if weight_col is not None:
+        w = data[weight_col].to_numpy(dtype=float)
+        model = sm.WLS(y, X, weights=w)
+        estimation_method = "WLS"
+
+    else:
+        w = np.ones(len(data), dtype=float)
+        model = sm.OLS(y, X)
+        estimation_method = "OLS"
+
+
+    # ============================================================
+    # Step 1: Check fixed-effects rank
+    # ============================================================
+
+    sqrt_w = np.sqrt(w)
+
+    FE_w = fe.to_numpy(dtype=float) * sqrt_w[:, None]
+
+    rank_fe = np.linalg.matrix_rank(FE_w)
+
+    print("===== Fixed Effects =====")
+    print("FE columns:", FE_w.shape[1])
+    print("FE rank:", rank_fe)
+    print("FE rank deficiency:", FE_w.shape[1] - rank_fe)
+
+    # ============================================================
+    # Step 2: Check whether DID regressors are absorbed by FE
+    # ============================================================
+
+    Z = data[reg_names].to_numpy(dtype=float)
+
+    Z_w = Z * sqrt_w[:, None]
+
+    # Project DID regressors onto FE
+    coef_fe = np.linalg.lstsq(
+        FE_w,
+        Z_w,
+        rcond=None
+    )[0]
+
+    # Residualize DID regressors against FE
+    Z_resid = Z_w - FE_w @ coef_fe
+
+    results = []
+
+    for j, name in enumerate(reg_names):
+
+        original_norm = np.linalg.norm(Z_w[:, j])
+        residual_norm = np.linalg.norm(Z_resid[:, j])
+
+        ratio = (
+            residual_norm / original_norm
+            if original_norm > 0
+            else 0.0
+        )
+
+        results.append({
+            "variable": name,
+            "remaining_variation_ratio": ratio
+        })
+
+    check_table = pd.DataFrame(results)
+
+    print(
+        check_table
+        .sort_values("remaining_variation_ratio")
+        .to_string(index=False)
+    )
+
+    # ============================================================
+    # Check rank
+    # ============================================================
+
+    rank = np.linalg.matrix_rank(
+        X.to_numpy() * np.sqrt(w)[:, None]
+    )
+
     if rank < X.shape[1]:
         raise ValueError(
             f"Design matrix is rank deficient ({rank}/{X.shape[1]}). "
-            "Check collinear regressors, fixed effects, and interaction terms. "
-            "For example, post may be absorbed by time fixed effects."
+            "Check collinear regressors, fixed effects, and interaction terms."
         )
-    result = sm.WLS(y, X, weights=w).fit(
+
+
+    # ============================================================
+    # Fit model
+    # ============================================================
+
+    result = model.fit(
         cov_type="cluster",
-        cov_kwds={"groups": data[cluster_col].to_numpy(), "use_correction": True},
+        cov_kwds={
+            "groups": data[cluster_col].to_numpy(),
+            "use_correction": True
+        },
     )
     ci = result.conf_int()
     table = pd.DataFrame({
@@ -128,6 +237,8 @@ def fit_manual_did(
         "ci_upper": ci.loc[reg_names].iloc[:, 1].to_numpy(),
     })
     diagnostics = {
+        "estimation_method": estimation_method,
+        "weight_col": weight_col,
         "n_obs": len(data),
         "n_entities": data[entity_col].nunique(),
         "n_periods": data[time_col].nunique(),
@@ -140,9 +251,14 @@ def fit_manual_did(
         "sample_index": data.index,
     }
     if print_summary:
-        print(f"Manual TWFE DID | outcome={outcome_col} | N={len(data)} "
-              f"| entities={diagnostics['n_entities']} "
-              f"| clusters={diagnostics['n_clusters']}")
+        print(
+            f"Manual TWFE DID ({estimation_method}) "
+            f"| outcome={outcome_col} "
+            f"| N={len(data)} "
+            f"| entities={diagnostics['n_entities']} "
+            f"| clusters={diagnostics['n_clusters']}"
+        )
+
         print(table.to_string(index=False))
     return result, table, diagnostics
 
