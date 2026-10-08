@@ -524,11 +524,18 @@ import pandas as pd
 import statsmodels.api as sm
 
 
+
+import numpy as np
+import pandas as pd
+import statsmodels.api as sm
+
+
 def calculate_propensity_weights(
     data: pd.DataFrame,
     treatment_col: str,
     covariates: list[str],
     estimand: str = "ATT",
+    group_col: str | None = None,
     propensity_col: str = "propensity_score",
     weight_col: str = "propensity_weight",
     clip: float = 1e-6,
@@ -536,6 +543,9 @@ def calculate_propensity_weights(
     """
     Estimate propensity scores using logistic regression
     and construct propensity-score weights.
+
+    If group_col is provided, estimate a separate model
+    for each category of that variable.
 
     Parameters
     ----------
@@ -546,8 +556,9 @@ def calculate_propensity_weights(
         Binary treatment indicator coded 0/1.
 
     covariates : list[str]
-        Pre-treatment covariates used to estimate
-        the propensity score.
+        Numeric pre-treatment covariates used to estimate
+        propensity scores. Categorical variables should
+        be dummy-encoded beforehand.
 
     estimand : {"ATT", "ATE", "OVERLAP"}
         Target estimand / weighting scheme.
@@ -564,6 +575,12 @@ def calculate_propensity_weights(
             treated weight = 1 - e(X)
             control weight = e(X)
 
+    group_col : str or None
+        Variable used to estimate separate propensity
+        score models for each category.
+
+        If None, estimate one model using all observations.
+
     propensity_col : str
         Name of propensity-score column.
 
@@ -577,19 +594,37 @@ def calculate_propensity_weights(
     Returns
     -------
     weighted_data : pd.DataFrame
-        Original data with propensity score and weights.
+        Original data with propensity scores and weights.
 
-    model :
-        Fitted statsmodels logistic regression model.
+    models : dict
+        Dictionary of fitted statsmodels GLM models.
+        Keys are group values, or "all_data" if
+        group_col is None.
     """
 
     df = data.copy()
 
     # --------------------------------------------------------
-    # 1. Validate columns
+    # 1. Validate columns and settings
     # --------------------------------------------------------
 
+    estimand = estimand.upper()
+
+    if estimand not in {"ATT", "ATE", "OVERLAP"}:
+        raise ValueError(
+            "estimand must be one of "
+            "{'ATT', 'ATE', 'OVERLAP'}."
+        )
+
+    if not 0 < clip < 0.5:
+        raise ValueError(
+            "clip must be between 0 and 0.5."
+        )
+
     required = [treatment_col] + list(covariates)
+
+    if group_col is not None:
+        required.append(group_col)
 
     missing = [
         col for col in required
@@ -599,6 +634,36 @@ def calculate_propensity_weights(
     if missing:
         raise KeyError(
             f"Missing columns: {missing}"
+        )
+
+    if not df.index.is_unique:
+        raise ValueError(
+            "DataFrame index must be unique."
+        )
+
+    if len(set(covariates)) != len(covariates):
+        raise ValueError(
+            "Duplicate covariates are not allowed."
+        )
+
+    if treatment_col in covariates:
+        raise ValueError(
+            "treatment_col cannot be in covariates."
+        )
+
+    if group_col is not None and group_col in covariates:
+        raise ValueError(
+            "group_col should not be included in covariates."
+        )
+
+    if propensity_col == weight_col:
+        raise ValueError(
+            "propensity_col and weight_col must differ."
+        )
+
+    if propensity_col in required or weight_col in required:
+        raise ValueError(
+            "Output column names conflict with input columns."
         )
 
     # --------------------------------------------------------
@@ -626,139 +691,235 @@ def calculate_propensity_weights(
     df[treatment_col] = treatment.astype(int)
 
     # --------------------------------------------------------
-    # 3. Prepare X
+    # 3. Prepare groups
     # --------------------------------------------------------
 
-    X = df[covariates].copy()
+    if group_col is None:
 
-    # Convert everything to numeric
-    for col in covariates:
-        X[col] = pd.to_numeric(
-            X[col],
-            errors="coerce",
-        )
-
-    if X.isna().any().any():
-        bad_cols = X.columns[
-            X.isna().any()
-        ].tolist()
-
-        raise ValueError(
-            "Covariates contain missing/non-numeric values. "
-            f"Problem columns: {bad_cols}"
-        )
-
-    X = X.astype(np.float64)
-    # Add intercept
-    X = sm.add_constant(
-        X,
-        has_constant="add",
-    )
-
-    y = df[treatment_col]
-
-    # --------------------------------------------------------
-    # 4. Estimate propensity score
-    # --------------------------------------------------------
-
-    model = sm.GLM(
-        y,
-        X,
-        family=sm.families.Binomial(),
-    ).fit()
-
-    propensity_score = model.predict(X)
-
-    # Numerical protection only
-    propensity_score = np.clip(
-        propensity_score,
-        clip,
-        1 - clip,
-    )
-
-    df[propensity_col] = propensity_score
-
-    # --------------------------------------------------------
-    # 5. Construct weights
-    # --------------------------------------------------------
-
-    estimand = estimand.upper()
-
-    t = df[treatment_col].to_numpy()
-    ps = df[propensity_col].to_numpy()
-
-    if estimand == "ATT":
-
-        weights = np.where(
-            t == 1,
-            1.0,
-            ps / (1 - ps),
-        )
-
-    elif estimand == "ATE":
-
-        weights = np.where(
-            t == 1,
-            1 / ps,
-            1 / (1 - ps),
-        )
-
-    elif estimand == "OVERLAP":
-
-        weights = np.where(
-            t == 1,
-            1 - ps,
-            ps,
-        )
+        groups = [("all_data", df)]
 
     else:
-        raise ValueError(
-            "estimand must be one of "
-            "{'ATT', 'ATE', 'OVERLAP'}."
+
+        if df[group_col].isna().any():
+            raise ValueError(
+                f"{group_col!r} contains missing values."
+            )
+
+        groups = list(
+            df.groupby(
+                group_col,
+                sort=False,
+                observed=True,
+            )
         )
 
-    df[weight_col] = weights
+    df[propensity_col] = np.nan
+    df[weight_col] = np.nan
+
+    models = {}
 
     # --------------------------------------------------------
-    # 6. Basic diagnostics
+    # 4. Estimate separate models for each group
     # --------------------------------------------------------
 
-    treated_ps = df.loc[
-        df[treatment_col] == 1,
-        propensity_col,
-    ]
+    for group_name, group_df in groups:
 
-    control_ps = df.loc[
-        df[treatment_col] == 0,
-        propensity_col,
-    ]
+        print()
+        print("=" * 55)
+        print(f"Group: {group_name}")
+        print(f"Observations: {len(group_df)}")
+        print("=" * 55)
 
-    print(f"Estimand: {estimand}")
-    print()
-    print("Propensity score:")
-    print(
-        df.groupby(treatment_col)[propensity_col]
-        .describe()[["mean", "std", "min", "max"]]
-    )
+        # ----------------------------------------------------
+        # 4.1 Prepare X and y
+        # ----------------------------------------------------
 
-    print()
-    print("Weight:")
-    print(
-        df.groupby(treatment_col)[weight_col]
-        .describe()[["mean", "std", "min", "max"]]
-    )
+        X = group_df[covariates].copy()
 
-    print()
-    print(
-        "Observed PS range, treated: "
-        f"{treated_ps.min():.4f} - {treated_ps.max():.4f}"
-    )
-    print(
-        "Observed PS range, control: "
-        f"{control_ps.min():.4f} - {control_ps.max():.4f}"
-    )
+        for col in covariates:
+            X[col] = pd.to_numeric(
+                X[col],
+                errors="coerce",
+            )
 
-    return df, model
+        if X.isna().any().any():
+
+            bad_cols = X.columns[
+                X.isna().any()
+            ].tolist()
+
+            raise ValueError(
+                f"Group {group_name}: "
+                "Covariates contain missing/non-numeric values. "
+                f"Problem columns: {bad_cols}"
+            )
+
+        X = X.astype(np.float64)
+
+        if not np.isfinite(X.to_numpy()).all():
+            raise ValueError(
+                f"Group {group_name}: "
+                "Covariates contain infinite values."
+            )
+
+        # Remove constant covariates within this group
+        constant_cols = [
+            col for col in X.columns
+            if X[col].nunique() <= 1
+        ]
+
+        if constant_cols:
+
+            print(
+                "Constant covariates removed:",
+                constant_cols
+            )
+
+            X = X.drop(columns=constant_cols)
+
+        # Add intercept
+        X = sm.add_constant(
+            X,
+            has_constant="add",
+        )
+
+        y = group_df[treatment_col]
+
+        if y.nunique() < 2:
+            raise ValueError(
+                f"Group {group_name}: "
+                "Both treated and control observations "
+                "are required."
+            )
+
+        # ----------------------------------------------------
+        # 4.2 Estimate propensity score
+        # ----------------------------------------------------
+
+        model = sm.GLM(
+            y,
+            X,
+            family=sm.families.Binomial(),
+        ).fit()
+
+        propensity_score = np.asarray(
+            model.predict(X)
+        )
+
+        if not np.isfinite(propensity_score).all():
+            raise ValueError(
+                f"Group {group_name}: "
+                "Invalid propensity scores."
+            )
+
+        propensity_score = np.clip(
+            propensity_score,
+            clip,
+            1 - clip,
+        )
+
+        # ----------------------------------------------------
+        # 4.3 Construct weights
+        # ----------------------------------------------------
+
+        t = y.to_numpy()
+        ps = propensity_score
+
+        if estimand == "ATT":
+
+            weights = np.where(
+                t == 1,
+                1.0,
+                ps / (1 - ps),
+            )
+
+        elif estimand == "ATE":
+
+            weights = np.where(
+                t == 1,
+                1 / ps,
+                1 / (1 - ps),
+            )
+
+        elif estimand == "OVERLAP":
+
+            weights = np.where(
+                t == 1,
+                1 - ps,
+                ps,
+            )
+
+        # ----------------------------------------------------
+        # 4.4 Save results
+        # ----------------------------------------------------
+
+        df.loc[
+            group_df.index,
+            propensity_col
+        ] = propensity_score
+
+        df.loc[
+            group_df.index,
+            weight_col
+        ] = weights
+
+        models[group_name] = model
+
+        # ----------------------------------------------------
+        # 4.5 Basic diagnostics
+        # ----------------------------------------------------
+
+        result = pd.DataFrame({
+            treatment_col: t,
+            propensity_col: ps,
+            weight_col: weights,
+        })
+
+        treated_ps = result.loc[
+            result[treatment_col] == 1,
+            propensity_col,
+        ]
+
+        control_ps = result.loc[
+            result[treatment_col] == 0,
+            propensity_col,
+        ]
+
+        print(f"Estimand: {estimand}")
+
+        print()
+        print("Propensity score:")
+        print(
+            result.groupby(treatment_col)[propensity_col]
+            .describe()[["mean", "std", "min", "max"]]
+        )
+
+        print()
+        print("Weight:")
+        print(
+            result.groupby(treatment_col)[weight_col]
+            .describe()[["mean", "std", "min", "max"]]
+        )
+
+        print()
+        print(
+            "Observed PS range, treated: "
+            f"{treated_ps.min():.4f} - {treated_ps.max():.4f}"
+        )
+
+        print(
+            "Observed PS range, control: "
+            f"{control_ps.min():.4f} - {control_ps.max():.4f}"
+        )
+
+        ess = (
+            weights.sum() ** 2
+            / np.sum(weights ** 2)
+        )
+
+        print(f"Effective sample size: {ess:.2f}")
+
+    return df, models
 
 
 import matplotlib.pyplot as plt
