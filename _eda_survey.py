@@ -1180,3 +1180,42 @@ def plot_tariff_survey(
     fig.savefig("eda/tariff_survey_plot.png", dpi=300, bbox_inches="tight")
     plt.show()
     
+
+
+import matplotlib.pyplot as plt
+
+def plot_onehot_counts(df, columns, labels=None, title="Heating System Distribution"):
+    data = df[columns]
+
+    # Count each option
+    counts = data.eq(1).sum()
+
+    if labels is not None:
+        counts.index = labels
+
+    # Missing = households that selected none of the options
+    missing = data.eq(0).all(axis=1).sum()
+
+    counts.loc["Missing"] = missing
+
+    # Plot
+    fig, ax = plt.subplots(figsize=(10, 5))
+    bars = ax.bar(counts.index, counts.values)
+
+    ax.set_title(title)
+    ax.set_ylabel("Number of households")
+    ax.tick_params(axis="x", rotation=30)
+
+    for bar in bars:
+        ax.text(
+            bar.get_x() + bar.get_width() / 2,
+            bar.get_height(),
+            f"{int(bar.get_height())}",
+            ha="center",
+            va="bottom"
+        )
+
+    plt.tight_layout()
+    plt.show()
+
+    return counts

@@ -208,6 +208,85 @@ def fit_manual_did(
         X.to_numpy() * np.sqrt(w)[:, None]
     )
 
+    from scipy.linalg import qr
+
+    Xw = X.to_numpy(dtype=float) * np.sqrt(w)[:, None]
+    
+
+    Q, R, piv = qr(
+        Xw,
+        pivoting=True,
+        mode="economic"
+    )
+
+    # 使用 QR 的對角線判斷相依欄位
+    diag_R = np.abs(np.diag(R))
+    tol = np.finfo(float).eps * max(Xw.shape) * diag_R.max()
+    qr_rank = int((diag_R > tol).sum())
+
+    print("\n===== Collinearity Diagnostics =====")
+    print("Total columns:", X.shape[1])
+    print("Matrix rank:", rank)
+    print("QR rank:", qr_rank)
+    print("Rank deficiency:", X.shape[1] - qr_rank)
+
+    print("\nDependent columns (one possible set):")
+    print(X.columns[piv[qr_rank:]].tolist())
+
+    print("\n===== Check D vs D_x_Q11 =====")
+
+    print(
+        "D equals D_x_Q11:",
+        np.allclose(X["D"], X["D_x_Q11"])
+    )
+
+    print(
+        "Maximum difference:",
+        np.max(np.abs(X["D"] - X["D_x_Q11"]))
+    )
+
+    print("\n===== Check D vs Q9 interactions =====")
+
+    q9_cols = [
+        "D_x_Q9a",
+        "D_x_Q9b",
+        "D_x_Q9c",
+        "D_x_Q9d",
+        "D_x_Q9e",
+        "D_x_Q9g",
+    ]
+
+    print(
+        "D equals sum of Q9 interactions:",
+        np.allclose(X["D"], X[q9_cols].sum(axis=1))
+    )
+
+    print("\n===== Q11 by D in final DID sample =====")
+
+    print(
+        pd.crosstab(
+            data["Q11"],
+            data["D"],
+            dropna=False
+        )
+    )
+
+    print("\n===== Q11 among D=1 =====")
+
+    print(
+        data.loc[data["D"] == 1, "Q11"]
+        .value_counts(dropna=False)
+    )
+
+    print("\n===== Number of households by Q11 among D=1 =====")
+
+    print(
+        data.loc[data["D"] == 1]
+        .groupby("Q11")[entity_col]
+        .nunique()
+    )
+
+
     if rank < X.shape[1]:
         raise ValueError(
             f"Design matrix is rank deficient ({rank}/{X.shape[1]}). "
