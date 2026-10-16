@@ -13,7 +13,8 @@ from _encoding_config import (
     CURRENT_OWNERSHIP_COLUMNS,
     SPECIAL_BINARY_MAPPINGS,
     CHECKBOX_COLUMNS,
-    binary_mappings
+    binary_mappings,
+    CONTINUOUS_VALUE_MAPPINGS
 )
 
 
@@ -203,6 +204,26 @@ def encode_dataframe(df: pd.DataFrame) -> pd.DataFrame:
             s.ne(0)
             & s.notna()
         ).astype("Int64")
+
+
+
+    # ========================================================
+    # 8. Continuous variables with special text values
+    # ========================================================
+
+    for column, mapping in CONTINUOUS_VALUE_MAPPINGS.items():
+
+        if column not in df.columns:
+            continue
+
+        s = normalize_text(df[column])
+
+        df[column] = pd.to_numeric(
+            s.replace({k: str(v) for k, v in mapping.items()}),
+            errors="coerce"
+        ).astype("Int64")
+
+
 
     return df
 

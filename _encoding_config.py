@@ -202,6 +202,13 @@ CONTINUOUS_COLUMNS = [
     "Q8b",
 ]
 
+CONTINUOUS_VALUE_MAPPINGS = {
+    "Q8": {
+        "6 eller fler": 6,
+        "Unknown": pd.NA,
+    },
+}
+
 # ============================================================
 # Binary categorical mappings
 # ============================================================
