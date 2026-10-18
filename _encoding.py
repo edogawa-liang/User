@@ -17,16 +17,23 @@ from _encoding_config import (
     CONTINUOUS_VALUE_MAPPINGS
 )
 
+from _other_config import OTHER_MAPPINGS
+
 
 def normalize_text(series: pd.Series) -> pd.Series:
     """
     Normalize categorical text before encoding.
+
+    - Remove leading and trailing whitespace.
+    - Remove all internal whitespace.
+    - Convert text to lowercase.
     """
+
     return (
         series
         .astype("string")
-        .str.strip()
-        .str.replace(r"\s+", " ", regex=True)
+        .str.lower()
+        .str.replace(r"\s+", "", regex=True)
     )
 
 
@@ -476,3 +483,128 @@ def impute_missing_values(
             )
 
     return imputed_df
+
+
+
+
+from _other_config import OTHER_MAPPINGS
+
+def merge_other_responses(
+    df: pd.DataFrame,
+    other_col: str,
+    check_columns: Sequence[str],
+    other_binary_col: str,
+    drop_other_text: bool = False,
+    show_merge_summary: bool = True,
+) -> pd.DataFrame:
+    """
+    Merge one free-text Other column directly into existing binary columns.
+
+    Rules
+    -----
+    1. Update each target using OR (any) logic:
+       original == 1 OR Other text maps to the target.
+    2. Set the Other binary column to 0 if any specified
+       check column or mapped target equals 1.
+    3. Optionally remove the original Other text column.
+
+    No additional binary or merge indicator columns are created.
+    """
+
+    merged_df = df.copy()
+
+    if other_col not in OTHER_MAPPINGS:
+        raise ValueError(f"No mapping configured for '{other_col}'.")
+
+    config = OTHER_MAPPINGS[other_col]
+    target_columns = config["target_columns"]
+
+    required_columns = list(dict.fromkeys(
+        [other_col, other_binary_col]
+        + list(check_columns)
+        + list(target_columns)
+    ))
+
+    missing_columns = [
+        col for col in required_columns
+        if col not in merged_df.columns
+    ]
+
+    if missing_columns:
+        raise ValueError(f"Missing columns: {missing_columns}")
+
+    # Normalize mapping keys and survey responses consistently
+    mapping = {
+        normalize_text(pd.Series([key])).str.casefold().iloc[0]: target
+        for key, target in config["mapping"].items()
+    }
+
+    other_text = (
+        normalize_text(merged_df[other_col])
+        .str.casefold()
+    )
+
+    mapped_targets = other_text.map(mapping)
+
+    # Update original target columns directly
+    for target_col in target_columns:
+
+        original_values = pd.to_numeric(
+            merged_df[target_col],
+            errors="coerce"
+        ).astype("Int64")
+
+        match_mask = (
+            mapped_targets.eq(target_col)
+            .fillna(False)
+        )
+
+        # OR logic: original selection OR mapped Other response
+        merged_df[target_col] = (
+            original_values.eq(1).fillna(False)
+            | match_mask
+        ).astype("Int64")
+
+        if show_merge_summary:
+            before_count = int(original_values.eq(1).sum())
+            after_count = int(merged_df[target_col].eq(1).sum())
+
+            print(
+                f"{target_col}: "
+                f"Before = {before_count}, "
+                f"After = {after_count}, "
+                f"Added = {after_count - before_count}"
+            )
+
+    # Set Other to 0 when any specified category is selected
+    columns_to_check = list(dict.fromkeys(
+        list(check_columns) + list(target_columns)
+    ))
+
+    has_classified_option = (
+        merged_df[columns_to_check]
+        .apply(pd.to_numeric, errors="coerce")
+        .eq(1)
+        .any(axis=1)
+    )
+
+    original_other = pd.to_numeric(
+        merged_df[other_binary_col],
+        errors="coerce"
+    ).astype("Int64")
+
+    merged_df[other_binary_col] = original_other.mask(
+        has_classified_option, 0
+    )
+
+    if show_merge_summary:
+        print(
+            f"{other_binary_col}: "
+            f"Before = {int(original_other.eq(1).sum())}, "
+            f"After = {int(merged_df[other_binary_col].eq(1).sum())}"
+        )
+
+    if drop_other_text:
+        merged_df = merged_df.drop(columns=[other_col])
+
+    return merged_df

@@ -55,17 +55,53 @@ def merge_categories(
     return df
 
 
+
 def merge_columns(
     df: pd.DataFrame,
     columns: Sequence[str],
     method: str,
     new_column: str,
+    drop_original: bool = True,
 ) -> pd.DataFrame:
+    """
+    Merge multiple columns into a new column.
+
+    Methods:
+        mean : Calculate the row-wise mean.
+        any  : Return 1 if at least one column equals 1.
+        both : Return 1 if all specified columns equal 1.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Input DataFrame.
+
+    columns : Sequence[str]
+        Columns to merge.
+
+    method : str
+        Merging method: 'mean', 'any', or 'both'.
+
+    new_column : str
+        Name of the merged column.
+
+    drop_original : bool, default True
+        Whether to drop the original columns.
+
+    Returns
+    -------
+    pandas.DataFrame
+        DataFrame containing the merged column.
+    """
 
     df = df.copy()
 
+    if not columns:
+        raise ValueError("At least one column must be specified.")
+
     values = df[list(columns)].apply(
-        pd.to_numeric, errors="coerce"
+        pd.to_numeric,
+        errors="coerce"
     )
 
     if method == "mean":
@@ -74,12 +110,19 @@ def merge_columns(
     elif method == "any":
         df[new_column] = values.eq(1).any(axis=1).astype(int)
 
+    elif method == "both":
+        df[new_column] = values.eq(1).all(axis=1).astype(int)
+
     else:
         raise ValueError(
             f"Unsupported method: {method}"
         )
 
-    return df.drop(columns=list(columns))
+    if drop_original:
+        df = df.drop(columns=list(columns))
+
+    return df
+
 
 
 import pandas as pd
@@ -152,3 +195,68 @@ def check_post_treatment(data, variable):
         "t_stat": round(t_stat, 4),
         "p_value": round(p_value, 4)
     }
+
+
+import pandas as pd
+
+OPTION_LABELS = {
+    # Q5 - Employment status
+    "Q5a": "Employed",
+    "Q5b": "Self-employed",
+    "Q5c": "Unemployed / Looking for work",
+    "Q5d": "Student",
+    "Q5e": "Retired",
+    "Q5f": "Other",
+
+    # Q9 - Primary heating system
+    "Q9a": "Direct electric heating",
+    "Q9b": "Boiler",
+    "Q9c": "Combination boiler",
+    "Q9d": "Heat pump",
+    "Q9e": "District heating",
+    "Q9f": "Don't know",
+    "Q9g": "Other",
+}
+
+
+def count_option_combinations(df, columns):
+    """
+    Count respondents for each exact combination of selected options.
+
+    Option labels are automatically retrieved from OPTION_LABELS.
+    Only values equal to 1 are treated as selected.
+    """
+
+    # Check that all requested columns exist
+    missing_cols = [col for col in columns if col not in df.columns]
+
+    if missing_cols:
+        raise ValueError(f"Missing columns: {missing_cols}")
+
+    # Convert values to numeric
+    options = df[columns].apply(pd.to_numeric, errors="coerce")
+
+    # Format option names using the predefined labels
+    def format_option(col):
+        label = OPTION_LABELS.get(col)
+        return f"{col} ({label})" if label else col
+
+    # Create a combination label for each respondent
+    combinations = options.eq(1).apply(
+        lambda row: (
+            " + ".join(format_option(col) for col in row.index[row])
+            if row.any()
+            else "None"
+        ),
+        axis=1
+    )
+
+    # Count each exact combination
+    result = (
+        combinations
+        .value_counts()
+        .rename_axis("Combination")
+        .reset_index(name="Respondents")
+    )
+
+    return result
