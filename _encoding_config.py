@@ -55,7 +55,7 @@ Q45_MAPPING = {
 #
 # Q11-Q14:
 # 1   = currently owns / has
-# 0.5 = does not currently own, but plans within two years
+# 0.5 = does not currently own, but plans within two years # change to OH, no longer use 0.5
 # 0   = does not own / have
 # NA  = Unknown / Missing
 # ============================================================

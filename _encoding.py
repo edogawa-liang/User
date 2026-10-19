@@ -58,8 +58,13 @@ def encode_dataframe(df: pd.DataFrame) -> pd.DataFrame:
 
         s = normalize_text(df[column])
 
+        normalized_mapping = {
+            normalize_text(pd.Series([k])).iloc[0]: v
+            for k, v in mapping.items()
+        }
+
         df[column] = (
-            s.map(mapping)
+            s.map(normalized_mapping)
             .astype("Int64")
         )
 
@@ -105,43 +110,36 @@ def encode_dataframe(df: pd.DataFrame) -> pd.DataFrame:
         )
 
     # ========================================================
-    # 4. Current ownership
+    # 4. Current ownership (Dummy variables)
     #
-    # ja -> 1
-    # nej -> 0
-    # nej, men planerar... -> 0
-    # Unknown -> NA
+    # _Owned: 1 = currently owns, 0 = otherwise
+    # _Plan:  1 = plans within two years, 0 = otherwise
+    # Reference group: Does not own
     # ========================================================
-
 
     for column in CURRENT_OWNERSHIP_COLUMNS:
 
         if column not in df.columns:
             continue
 
-        s = (
-            normalize_text(df[column])
-            .str.lower()
-        )
+        s = normalize_text(df[column])
 
-        encoded = pd.Series(
-            pd.NA,
-            index=df.index,
-            dtype="Float64",
-        )
+        owned = pd.Series(pd.NA, index=df.index, dtype="Int64")
+        plan = pd.Series(pd.NA, index=df.index, dtype="Int64")
 
-        # Currently owns
-        encoded.loc[s == "ja"] = 1.0
+        is_yes = s.eq("ja").fillna(False)
+        is_no = s.eq("nej").fillna(False)
+        is_plan = s.str.startswith("nej,men", na=False)
 
-        # Explicit no
-        encoded.loc[s == "nej"] = 0.0
+        valid = is_yes | is_no | is_plan
 
-        # Does not currently own, but plans within two years
-        encoded.loc[
-            s.str.startswith("nej, men", na=False)
-        ] = 0.5
+        owned.loc[valid] = is_yes.loc[valid].astype(int)
+        plan.loc[valid] = is_plan.loc[valid].astype(int)
 
-        df[column] = encoded
+        df[f"{column}_Owned"] = owned
+        df[f"{column}_Plan"] = plan
+
+        df = df.drop(columns=[column])
 
     # ========================================================
     # 5. Special binary mappings
@@ -608,3 +606,88 @@ def merge_other_responses(
         merged_df = merged_df.drop(columns=[other_col])
 
     return merged_df
+
+
+from sklearn.impute import SimpleImputer
+from sklearn.preprocessing import StandardScaler
+from sklearn.neighbors import KNeighborsClassifier
+
+
+def knn_impute_categorical(
+    df,
+    exclude_columns=None,
+    predictor_columns=None,
+    n_neighbors=5
+):
+    """
+    KNN majority-vote imputation for binary and ordinal variables.
+
+    - Automatically finds columns with missing values.
+    - Predicts existing categories (0/1, 1-5, 1-7, etc.).
+    - Only fills missing values.
+    - Preserves observed values.
+    - Excludes specified columns.
+    """
+
+    result = df.copy()
+
+    exclude_columns = exclude_columns or []
+
+    # Find columns with missing values
+    missing_columns = [
+        col for col in result.columns
+        if result[col].isna().any()
+        and col not in exclude_columns
+    ]
+
+    # Select predictor columns
+    if predictor_columns is None:
+        predictor_columns = [
+            col for col in result.select_dtypes(
+                include="number"
+            ).columns
+            if col not in exclude_columns
+            and col not in missing_columns
+        ]
+
+    if not predictor_columns:
+        raise ValueError("No predictor columns available.")
+
+    # Prepare predictors
+    X = result[predictor_columns].astype(float)
+
+    # Fill missing predictors with median
+    imputer = SimpleImputer(strategy="median")
+    X_filled = imputer.fit_transform(X)
+
+    # Standardize predictors
+    scaler = StandardScaler()
+    X_scaled = scaler.fit_transform(X_filled)
+
+    # Impute each column
+    for col in missing_columns:
+
+        known = result[col].notna()
+        missing = result[col].isna()
+
+        if known.sum() == 0:
+            print(f"{col}: skipped (all values missing)")
+            continue
+
+        y = result.loc[known, col]
+
+        knn = KNeighborsClassifier(
+            n_neighbors=min(n_neighbors, known.sum()),
+            weights="uniform"
+        )
+
+        knn.fit(X_scaled[known], y.astype(str))
+
+        predicted = knn.predict(X_scaled[missing])
+
+        # Restore numeric values
+        result.loc[missing, col] = pd.to_numeric(predicted)
+
+        print(f"{col}: filled {missing.sum()} missing values")
+
+    return result
