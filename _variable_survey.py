@@ -56,18 +56,25 @@ def merge_categories(
 
 
 
+
+from typing import Sequence, Optional
+import pandas as pd
+
+
 def merge_columns(
     df: pd.DataFrame,
     columns: Sequence[str],
     method: str,
     new_column: str,
     drop_original: bool = True,
+    weights: Optional[Sequence[float]] = None,
 ) -> pd.DataFrame:
     """
     Merge multiple columns into a new column.
 
     Methods:
-        mean : Calculate the row-wise mean.
+        mean : Row-wise mean (weighted mean if weights provided).
+        sum  : Row-wise sum (weighted sum if weights provided).
         any  : Return 1 if at least one column equals 1.
         both : Return 1 if all specified columns equal 1.
 
@@ -80,13 +87,17 @@ def merge_columns(
         Columns to merge.
 
     method : str
-        Merging method: 'mean', 'any', or 'both'.
+        Merging method: 'mean', 'sum', 'any', or 'both'.
 
     new_column : str
         Name of the merged column.
 
     drop_original : bool, default True
         Whether to drop the original columns.
+
+    weights : Sequence[float], optional
+        Weights corresponding to columns, in the same order.
+        Supported for 'sum' and 'mean' only.
 
     Returns
     -------
@@ -95,17 +106,54 @@ def merge_columns(
     """
 
     df = df.copy()
+    columns = list(columns)
 
     if not columns:
         raise ValueError("At least one column must be specified.")
 
-    values = df[list(columns)].apply(
+    values = df[columns].apply(
         pd.to_numeric,
         errors="coerce"
     )
 
-    if method == "mean":
-        df[new_column] = values.mean(axis=1)
+    if weights is not None:
+        if method not in ("sum", "mean"):
+            raise ValueError(
+                "Weights are only supported for 'sum' and 'mean'."
+            )
+
+        if len(weights) != len(columns):
+            raise ValueError(
+                "Number of weights must match number of columns."
+            )
+
+        weights = pd.Series(
+            weights,
+            index=columns,
+            dtype=float
+        )
+
+    if method == "sum":
+        if weights is None:
+            df[new_column] = values.sum(axis=1, min_count=1)
+        else:
+            df[new_column] = values.mul(weights).sum(
+                axis=1, min_count=1
+            )
+
+    elif method == "mean":
+        if weights is None:
+            df[new_column] = values.mean(axis=1)
+        else:
+            weighted_values = values.mul(weights)
+            valid_weights = values.notna().mul(weights)
+
+            numerator = weighted_values.sum(axis=1, min_count=1)
+            denominator = valid_weights.sum(axis=1)
+
+            df[new_column] = numerator.div(
+                denominator.where(denominator.ne(0))
+            )
 
     elif method == "any":
         df[new_column] = values.eq(1).any(axis=1).astype(int)
@@ -119,9 +167,10 @@ def merge_columns(
         )
 
     if drop_original:
-        df = df.drop(columns=list(columns))
+        df = df.drop(columns=columns)
 
     return df
+
 
 
 
