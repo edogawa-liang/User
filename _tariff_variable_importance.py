@@ -82,40 +82,54 @@ def logistic_importance(
         results_df["Variable"] != "const"
     ].copy()
 
-    results_df["Abs Coefficient"] = (
-        results_df["Coefficient"].abs()
-    )
-
+    # Sort by p-value
     results_df = results_df.sort_values(
-        "Abs Coefficient",
-        ascending=False
-    )
+        "p-value",
+        ascending=True
+    ).reset_index(drop=True)
 
     print("\n===== Logistic Regression =====")
     print(f"Sample size: {len(data)}")
 
-    display(results_df.round(4))
-
-    # Plot
-    plot_df = results_df.head(top_n)
-
-    plt.figure(figsize=(9, 7))
-
-    sns.barplot(
-        data=plot_df,
-        x="Coefficient",
-        y="Variable",
-        color="steelblue"
+    display(
+        results_df[
+            [
+                "Variable",
+                "Coefficient",
+                "Odds Ratio",
+                "CI Lower",
+                "CI Upper",
+                "p-value"
+            ]
+        ].style.format({
+            "Coefficient": "{:.4f}",
+            "Odds Ratio": "{:.3f}",
+            "CI Lower": "{:.3f}",
+            "CI Upper": "{:.3f}",
+            "p-value": lambda p: "<0.001" if p < 0.001 else f"{p:.3f}"
+        })
     )
 
-    plt.axvline(0, color="black", linestyle="--")
-    plt.title("Logistic Regression: Standardized Coefficients")
-    plt.xlabel("Standardized Coefficient")
-    plt.ylabel("")
-    plt.tight_layout()
-    plt.show()
-
     return model, results_df
+
+
+from scipy.stats import chi2
+
+def compare_logit_models(full_model, reduced_model):
+    lr_stat = 2 * (full_model.llf - reduced_model.llf)
+
+    df_diff = (
+        full_model.df_model - reduced_model.df_model
+    )
+
+    p_value = chi2.sf(lr_stat, df_diff)
+
+    return {
+        "AIC": reduced_model.aic,
+        "BIC": reduced_model.bic,
+        "LRT Statistic": lr_stat,
+        "LRT p-value": p_value
+    }
 
 
 # ============================================================
