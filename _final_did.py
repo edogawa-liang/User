@@ -200,6 +200,7 @@ def fit_manual_did(
         .to_string(index=False)
     )
 
+
     # ============================================================
     # Check rank
     # ============================================================
@@ -233,59 +234,6 @@ def fit_manual_did(
     print("\nDependent columns (one possible set):")
     print(X.columns[piv[qr_rank:]].tolist())
 
-    # print("\n===== Check D vs D_x_Q11 =====")
-
-    # print(
-    #     "D equals D_x_Q11:",
-    #     np.allclose(X["D"], X["D_x_Q11"])
-    # )
-
-    # print(
-    #     "Maximum difference:",
-    #     np.max(np.abs(X["D"] - X["D_x_Q11"]))
-    # )
-
-    # print("\n===== Check D vs Q9 interactions =====")
-
-    # q9_cols = [
-    #     "D_x_Q9a",
-    #     "D_x_Q9b",
-    #     "D_x_Q9c",
-    #     "D_x_Q9d",
-    #     "D_x_Q9e",
-    #     "D_x_Q9g",
-    # ]
-
-    # print(
-    #     "D equals sum of Q9 interactions:",
-    #     np.allclose(X["D"], X[q9_cols].sum(axis=1))
-    # )
-
-    # print("\n===== Q11 by D in final DID sample =====")
-
-    # print(
-    #     pd.crosstab(
-    #         data["Q11"],
-    #         data["D"],
-    #         dropna=False
-    #     )
-    # )
-
-    # print("\n===== Q11 among D=1 =====")
-
-    # print(
-    #     data.loc[data["D"] == 1, "Q11"]
-    #     .value_counts(dropna=False)
-    # )
-
-    # print("\n===== Number of households by Q11 among D=1 =====")
-
-    # print(
-    #     data.loc[data["D"] == 1]
-    #     .groupby("Q11")[entity_col]
-    #     .nunique()
-    # )
-
 
     if rank < X.shape[1]:
         raise ValueError(
@@ -293,6 +241,34 @@ def fit_manual_did(
             "Check collinear regressors, fixed effects, and interaction terms."
         )
 
+    from statsmodels.stats.outliers_influence import (
+        variance_inflation_factor
+    )
+
+    # Fixed-effects-adjusted VIF
+    # Z_resid has already been weighted and residualized against FE
+
+    vif_values = [
+        variance_inflation_factor(Z_resid, j)
+        for j in range(Z_resid.shape[1])
+    ]
+
+    vif_table = pd.DataFrame({
+        "variable": reg_names,
+        "VIF": vif_values
+    })
+
+    # Focus on heterogeneous treatment terms
+    vif_heterogeneity = vif_table[
+        vif_table["variable"].str.startswith("D_x_")
+    ].copy()
+
+    print("\n===== Heterogeneous DID VIF =====")
+    print(
+        vif_heterogeneity
+        .sort_values("VIF", ascending=False)
+        .to_string(index=False)
+    )
 
     # ============================================================
     # Fit model
@@ -328,6 +304,8 @@ def fit_manual_did(
         "survey_scaling": scaling,
         "r_squared": result.rsquared,
         "sample_index": data.index,
+        "vif_table": vif_table,
+        "vif_heterogeneity": vif_heterogeneity,
     }
     if print_summary:
         print(
