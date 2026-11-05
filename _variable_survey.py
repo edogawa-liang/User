@@ -178,72 +178,119 @@ import pandas as pd
 import numpy as np
 from scipy import stats
 
-def check_post_treatment(data, variable):
+
+def check_post_treatment(data, variable, variable_type="continuous"):
     """
-    Compare a transformed model variable between respondents who completed
-    the survey before vs. on/after their tariff start date.
+    Compare survey variables between:
+        PreSurvey = 1: survey before tariff adoption
+        PreSurvey = 0: survey on/after tariff adoption
 
-    PreSurvey = 1: survey completed before tariff start
-    PreSurvey = 0: survey completed on/after tariff start
+    variable_type:
+        "continuous" : Welch t-test + Mann-Whitney U
+        "ordinal"    : Mann-Whitney U + Welch t-test (supplementary)
+        "binary"     : Chi-square / Fisher exact
+        "categorical": Chi-square
 
-    All variables are assumed to have already been encoded/transformed
-    for use in the final model.
-
-    Welch's t-test is used to compare the two groups.
-
-    This is a diagnostic check for possible post-treatment measurement.
-    It does NOT establish that the tariff caused the difference.
+    Diagnostic association only, not a causal post-treatment test.
     """
 
-    # Keep only observations with non-missing values
     df = data[["PreSurvey", variable]].dropna().copy()
+    df = df[df["PreSurvey"].isin([0, 1])]
 
-    if df.empty:
-        return {
-            "variable": variable,
-            "error": "No non-missing observations"
-        }
+    before = df.loc[df["PreSurvey"] == 1, variable]
+    after = df.loc[df["PreSurvey"] == 0, variable]
 
-    # Split into survey-before-tariff and survey-after-tariff groups
-    before = df.loc[
-        df["PreSurvey"] == 1,
-        variable
-    ]
-
-    after = df.loc[
-        df["PreSurvey"] == 0,
-        variable
-    ]
-
-    # Both groups must contain observations
-    if len(before) == 0 or len(after) == 0:
-        return {
-            "variable": variable,
-            "n_before": len(before),
-            "n_after": len(after),
-            "error": "One PreSurvey group has no observations"
-        }
-
-    # Welch's two-sample t-test
-    t_stat, p_value = stats.ttest_ind(
-        after,
-        before,
-        equal_var=False,
-        nan_policy="omit"
-    )
-
-    return {
+    result = {
         "variable": variable,
+        "variable_type": variable_type,
         "n_before": len(before),
-        "n_after": len(after),
-        "mean_before": round(before.mean(), 4),
-        "mean_after": round(after.mean(), 4),
-        "difference_after_minus_before": round(
-            after.mean() - before.mean(), 4
-        ),
-        "t_stat": round(t_stat, 4),
-        "p_value": round(p_value, 4)
+        "n_after": len(after)
     }
+
+    if len(before) == 0 or len(after) == 0:
+        result["error"] = "One group has no observations"
+        return result
+
+    if variable_type in ["continuous", "ordinal"]:
+
+        before = pd.to_numeric(before, errors="raise")
+        after = pd.to_numeric(after, errors="raise")
+
+        result.update({
+            "mean_before": before.mean(),
+            "mean_after": after.mean(),
+            "median_before": before.median(),
+            "median_after": after.median(),
+            "difference_after_minus_before": (
+                after.mean() - before.mean()
+            )
+        })
+
+        # Welch's t-test
+        t_stat, t_p = stats.ttest_ind(
+            after, before,
+            equal_var=False
+        )
+
+        result["welch_t_stat"] = t_stat
+        result["welch_p_value"] = t_p
+
+        # Mann-Whitney U test
+        u_stat, u_p = stats.mannwhitneyu(
+            after, before,
+            alternative="two-sided",
+            method="auto"
+        )
+
+        result["mannwhitney_u"] = u_stat
+        result["mannwhitney_p_value"] = u_p
+
+    elif variable_type in ["binary", "categorical"]:
+
+        table = pd.crosstab(
+            df["PreSurvey"],
+            df[variable]
+        )
+
+        if variable_type == "binary" and table.shape[1] != 2:
+            result["error"] = "Binary variable must have 2 categories"
+            return result
+
+        # Chi-square test
+        chi2, chi_p, dof, expected = (
+            stats.chi2_contingency(
+                table,
+                correction=False
+            )
+        )
+
+        result["chi2_stat"] = chi2
+        result["chi2_p_value"] = chi_p
+
+        # Fisher's exact test for 2x2 tables
+        if table.shape == (2, 2):
+            odds_ratio, fisher_p = stats.fisher_exact(table)
+
+            result["fisher_p_value"] = fisher_p
+            result["odds_ratio"] = odds_ratio
+
+        # Group proportions
+        proportions = table.div(table.sum(axis=1), axis=0)
+
+        result["proportions_before"] = (
+            proportions.loc[1].to_dict()
+        )
+        result["proportions_after"] = (
+            proportions.loc[0].to_dict()
+        )
+
+    else:
+        raise ValueError(
+            "variable_type must be continuous, ordinal, "
+            "binary, or categorical"
+        )
+
+    return result
 
 
 import pandas as pd
