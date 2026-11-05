@@ -18,6 +18,7 @@ def check_survey_balance(
     threshold: float = 0.10,
     dropna_treatment: bool = True,
     plot: bool = True,
+    variable_map: Optional[dict[str, str]] = None,
 ) -> tuple[pd.DataFrame, Optional[plt.Figure]]:
     """
     Calculate standardized mean differences (SMDs)
@@ -494,8 +495,15 @@ def check_survey_balance(
             y_positions
         )
 
-        ax.set_yticklabels(
+        # Map variable names for display
+        plot_data["variable_label"] = (
             plot_data["variable"]
+            .map(variable_map or {})
+            .fillna(plot_data["variable"])
+        )
+
+        ax.set_yticklabels(
+            plot_data["variable_label"]
         )
 
         ax.invert_yaxis()
@@ -925,66 +933,61 @@ def calculate_propensity_weights(
 import matplotlib.pyplot as plt
 
 
+import numpy as np
+import matplotlib.pyplot as plt
+
 def plot_propensity_score_distribution(
     data,
     treatment_col="treatment",
     propensity_col="propensity_score",
+    weight_col=None,
     bins=30,
-    figsize=(8, 5),
+    figsize=(8, 5)
 ):
-    """
-    Plot propensity score distributions for
-    treated and control groups.
+    treated_mask = data[treatment_col] == 1
+    control_mask = data[treatment_col] == 0
 
-    Parameters
-    ----------
-    data : pd.DataFrame
-        DataFrame containing treatment and propensity scores.
+    treated = data.loc[treated_mask, propensity_col]
+    control = data.loc[control_mask, propensity_col]
 
-    treatment_col : str
-        Binary treatment indicator (0 = control, 1 = treated).
+    if weight_col is None:
+        treated_weights = None
+        control_weights = None
+    else:
+        treated_weights = data.loc[treated_mask, weight_col]
+        control_weights = data.loc[control_mask, weight_col]
 
-    propensity_col : str
-        Column containing estimated propensity scores.
+    fig, ax = plt.subplots(figsize=figsize)
 
-    bins : int
-        Number of histogram bins.
+    # Same bin edges for both groups
+    edges = np.linspace(0, 1, bins + 1)
 
-    figsize : tuple
-        Figure size.
-    """
-
-    treated = data.loc[
-        data[treatment_col] == 1,
-        propensity_col
-    ]
-
-    control = data.loc[
-        data[treatment_col] == 0,
-        propensity_col
-    ]
-
-    plt.figure(figsize=figsize)
-
-    plt.hist(
+    ax.hist(
         control,
-        bins=bins,
+        bins=edges,
+        weights=control_weights,
         alpha=0.5,
         density=True,
-        label="Control",
+        label="Control"
     )
 
-    plt.hist(
+    ax.hist(
         treated,
-        bins=bins,
+        bins=edges,
+        weights=treated_weights,
         alpha=0.5,
         density=True,
-        label="Treated",
+        label="Treated"
     )
 
-    plt.xlabel("Propensity score")
-    plt.ylabel("Density")
-    plt.title("Propensity Score Distribution")
-    plt.legend()
+    ax.set_xlabel("Propensity score")
+    ax.set_ylabel("Density")
+    ax.set_title(
+        "Propensity Score Distribution "
+        + ("(Unweighted)" if weight_col is None else "(Weighted)")
+    )
+    ax.legend()
 
     plt.show()
+
+    return fig

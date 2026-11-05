@@ -18,13 +18,14 @@ def fit_manual_did(
     survey_columns: Sequence[str] = (),
     entity_col: str = "entity_id",
     time_col: str = "month_id",
-    weight_col: str | None = "match_weight",
+    weight_col: str | None = None,
     post_col: str = "post",
     treatment_post_col: str = "D",
     cluster_col: str | None = None,
     extra_interactions: Sequence[Sequence[str]] | None = None,
     standardize_survey: bool = False,
     print_summary: bool = True,
+    center_survey: bool = False,
 ):
     """Fit weighted TWFE DID, with entity-clustered standard errors.
 
@@ -81,29 +82,92 @@ def fit_manual_did(
     if data[cluster_col].nunique() < 2:
         raise ValueError("Cluster-robust SE needs at least two clusters.")
 
+    # ============================================================
+    # Standardization / Mean-centering
+    # ============================================================
+
+    if standardize_survey and center_survey:
+        raise ValueError(
+            "Choose either standardize_survey or center_survey."
+        )
+
     scaling = {}
+
     if standardize_survey:
-        for c in list(dict.fromkeys([*survey_columns, *interaction_inputs])):
+        for c in list(dict.fromkeys([
+            *survey_columns,
+            *interaction_inputs
+        ])):
             if weight_col is not None:
                 w = data[weight_col].to_numpy(dtype=float)
             else:
                 w = np.ones(len(data), dtype=float)
+
             v = data[c].to_numpy(dtype=float)
+
             mean = float(np.average(v, weights=w))
-            sd = float(np.sqrt(np.average((v - mean)**2, weights=w)))
+            sd = float(
+                np.sqrt(np.average((v - mean) ** 2, weights=w))
+            )
+
             if sd <= 0:
-                raise ValueError(f"Cannot standardize constant variable: {c}")
+                raise ValueError(
+                    f"Cannot standardize constant variable: {c}"
+                )
+
             data[c] = (v - mean) / sd
             scaling[c] = {"mean": mean, "std": sd}
 
+    # ============================================================
+    # Mean-centering (without standardization)
+    # ============================================================
+
+    if center_survey:
+        for c in list(dict.fromkeys([
+            *survey_columns,
+            *interaction_inputs
+        ])):
+
+            values = data[c].dropna().unique()
+
+            # Keep binary dummy variables as 0/1
+            if set(values).issubset({0, 1}):
+                continue
+
+            if weight_col is not None:
+                w = data[weight_col].to_numpy(dtype=float)
+                mean = float(
+                    np.average(data[c], weights=w)
+                )
+            else:
+                mean = float(data[c].mean())
+
+            data[c] = data[c] - mean
+
+            scaling[c] = {
+                "mean": mean,
+                "centered": True
+            }
+
+    # ============================================================
+    # Build interaction terms
+    # ============================================================
+
     terms = list(survey_columns)
+
     for group in extra_interactions:
         name = "__x__".join(group)
+
         if name in data.columns:
-            raise ValueError(f"Generated interaction name already exists: {name}")
+            raise ValueError(
+                f"Generated interaction name already exists: {name}"
+            )
+
         data[name] = data[list(group)].prod(axis=1)
         terms.append(name)
+
     terms = list(dict.fromkeys(terms))
+
 
     reg_names = [treatment_post_col]
     for term in terms:
