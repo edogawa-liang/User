@@ -417,6 +417,8 @@ def analyze_column_distributions(
     pdf_path: Optional[str] = None,
     tariff_column: Optional[str] = None,
     split_by_tariff: bool = False,
+    xtick_rotation="auto",
+    category_sort: Optional[str] = None,
 ) -> dict[str, dict[str, Any]]:
     """
     Analyze and plot columns according to survey_column_df["Type"].
@@ -462,6 +464,15 @@ def analyze_column_distributions(
         .set_index(question_column)["English"]
         .to_dict()
     )
+        # Value labels mapping
+    if "Value Labels" in survey_column_df.columns:
+        value_label_dict = (
+            survey_column_df
+            .set_index(question_column)["Value Labels"]
+            .to_dict()
+        )
+    else:
+        value_label_dict = {}
 
     pdf = PdfPages(pdf_path) if pdf_path else None
     results: dict[str, dict[str, Any]] = {}
@@ -481,18 +492,23 @@ def analyze_column_distributions(
 
         tariff_values = df[tariff_column]
 
-        # Boolean tariff column: True = tariff, False = no tariff.
-        # For other column types: non-missing = tariff.
+        # Case 1: Boolean (True / False)
         if pd.api.types.is_bool_dtype(tariff_values):
             tariff_mask = tariff_values.fillna(False)
+
+        # Case 2: Binary numeric (0 / 1)
+        elif (
+            pd.api.types.is_numeric_dtype(tariff_values)
+            and tariff_values.dropna().isin([0, 1]).all()
+            and tariff_values.notna().any()
+        ):
+            tariff_mask = tariff_values.eq(1)
+
+        # Case 3: Original logic
+        # Non-missing = Tariff, Missing = No tariff
         else:
             tariff_mask = tariff_values.notna()
-
-        # Use tariff only for grouping, not as an EDA variable itself.
-        selected_columns = [
-            col for col in selected_columns
-            if col != tariff_column
-        ]
+    
 
     for column in selected_columns:
         if column not in type_dict:
@@ -593,15 +609,15 @@ def analyze_column_distributions(
 
                     ax.boxplot(
                         [
-                            tariff_numeric,
                             no_tariff_numeric,
+                            tariff_numeric,
                         ],
                         vert=True,
                     )
+
                     ax.set_xticks([1, 2])
-                    ax.set_xticklabels(
-                        ["Tariff", "No tariff"]
-                    )
+                    ax.set_xticklabels(["No tariff", "Tariff"])
+         
                 else:
                     ax.boxplot(
                         numeric_series,
@@ -781,10 +797,65 @@ def analyze_column_distributions(
                     series.dropna()
                 )
 
+            # Count categories
             counts = categorical_series.value_counts(
                 sort=sort_categories,
                 dropna=False,
             )
+
+            # Determine sorting mode
+            if category_sort is None:
+                # Keep original behavior
+                pass
+
+            else:
+                mode = category_sort
+
+                if mode == "auto":
+                    mode = (
+                        "value"
+                        if question_type == "Ord."
+                        else "frequency"
+                    )
+
+                if mode == "frequency":
+                    counts = counts.sort_values(
+                        ascending=False,
+                        kind="stable"
+                    )
+
+                elif mode in ("value", "value_desc"):
+
+                    # Numeric sorting: 1, 2, 3 ... 7
+                    # Missing and non-numeric categories go last
+                    categories = pd.DataFrame({
+                        "category": counts.index.tolist(),
+                        "count": counts.to_numpy()
+                    })
+
+                    categories["numeric"] = pd.to_numeric(
+                        categories["category"],
+                        errors="coerce"
+                    )
+
+                    categories = categories.sort_values(
+                        by="numeric",
+                        ascending=(mode == "value"),
+                        na_position="last",
+                        kind="stable"
+                    )
+
+                    counts = pd.Series(
+                        categories["count"].to_numpy(),
+                        index=pd.Index(categories["category"].tolist()),
+                        name="count"
+                    )
+
+                else:
+                    raise ValueError(
+                        "category_sort must be None, 'auto', "
+                        "'frequency', 'value', or 'value_desc'."
+                    )
 
             total = counts.sum()
 
@@ -840,9 +911,18 @@ def analyze_column_distributions(
                     figsize=figsize
                 )
 
+                # Get value labels for current variable
+                labels_map = value_label_dict.get(column, {})
+
+                if not isinstance(labels_map, dict):
+                    labels_map = {}
+
                 wrapped_labels = [
-                    textwrap.fill(str(label), width=25)
-                    for label in distribution["value"]
+                    textwrap.fill(
+                        str(labels_map.get(value, value)),
+                        width=25
+                    )
+                    for value in distribution["value"]
                 ]
 
                 if split_by_tariff:
@@ -880,11 +960,34 @@ def analyze_column_distributions(
                     )
 
                     ax.set_xticks(x)
-                    ax.set_xticklabels(
-                        wrapped_labels,
+                    ax.set_xticklabels(wrapped_labels)
+
+                    if xtick_rotation == "auto":
+                        # Estimate whether labels are too long for available space
+                        max_label_length = max(
+                            (len(str(label).replace("\n", "")) for label in wrapped_labels),
+                            default=0
+                        )
+
+                        n_categories = len(wrapped_labels)
+
+                        if max_label_length <= 15 and n_categories <= 4:
+                            rotation = 0
+                        elif max_label_length <= 25 and n_categories <= 6:
+                            rotation = 30
+                        else:
+                            rotation = 45
+
+                    else:
+                        rotation = xtick_rotation
+
+                    plt.setp(
+                        ax.get_xticklabels(),
                         rotation=rotation,
+                        ha="center" if rotation == 0 else "right",
+                        rotation_mode="anchor"
                     )
-                    ax.legend()
+                    ax.legend(loc="best")
 
                     tariff_total = tariff_counts.sum()
                     no_tariff_total = no_tariff_counts.sum()
