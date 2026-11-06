@@ -389,14 +389,85 @@ def run_manual_did_one(df, outcome_col, survey_columns=(), **kwargs):
     return fit_manual_did(df, outcome_col, survey_columns, **kwargs)
 
 
-def run_manual_did_by_cohort(
-    df, outcome_col, survey_columns=(), cohort_col="cohort", **kwargs
+def run_manual_did_by_cohort_group(
+    df,
+    outcome_col,
+    survey_columns=(),
+    cohort_col="cohort",
+    **kwargs
 ):
-    """Run separate DID for each cohort; returns dict[cohort, tuple]."""
+    """Run separate heterogeneous DID for 3 cohort groups."""
+
     if cohort_col not in df.columns:
         raise ValueError(f"Missing cohort column: {cohort_col}")
+
+    data = df.copy()
+
+    month = pd.to_datetime(
+        data[cohort_col], errors="coerce"
+    ).dt.month
+
+    data["cohort_group"] = np.select(
+        [
+            month == 3,
+            month.between(4, 11),
+            month == 12
+        ],
+        [
+            "March",
+            "April-November",
+            "December"
+        ],
+        default="Other"
+    )
+
     out = {}
+
+    for group_name in ["March", "April-November", "December"]:
+
+        part = data[
+            data["cohort_group"] == group_name
+        ].copy()
+
+        if part.empty:
+            continue
+
+        print(f"\n===== Cohort Group: {group_name} =====")
+        print("Cohorts:", sorted(part[cohort_col].unique()))
+
+        out[group_name] = fit_manual_did(
+            part,
+            outcome_col,
+            survey_columns,
+            **kwargs
+        )
+
+    return out
+
+
+def run_manual_did_by_cohort(
+    df,
+    outcome_col,
+    survey_columns=(),
+    cohort_col="cohort",
+    **kwargs
+):
+    """Run separate DID for each cohort."""
+
+    if cohort_col not in df.columns:
+        raise ValueError(f"Missing cohort column: {cohort_col}")
+
+    out = {}
+
     for cohort, part in df.groupby(cohort_col, dropna=True):
+
         print(f"\n===== Cohort: {cohort} =====")
-        out[cohort] = fit_manual_did(part, outcome_col, survey_columns, **kwargs)
+
+        out[cohort] = fit_manual_did(
+            part,
+            outcome_col,
+            survey_columns,
+            **kwargs
+        )
+
     return out
