@@ -707,42 +707,203 @@ def predict_aggregated_event_effects(model, diagnostics, variable, values,
     return pd.DataFrame(rows).sort_values(['value','event_time']).reset_index(drop=True)
 
 
-def plot_aggregated_heterogeneous_event_study(model, diagnostics, variable,
-                                               values=None, other_values=None,
-                                               title=None, ax=None, figsize=(8,5),
-                                               save_path=None, show=True):
-    """Plot Overall or cohort-group conditional dynamic effects with shaded 95% CI."""
+
+def plot_aggregated_heterogeneous_event_study(
+    model,
+    diagnostics,
+    variable,
+    values=None,
+    other_values=None,
+    title=None,
+    ax=None,
+    figsize=(7, 5),
+    save_path=None,
+    show=True,
+    variable_map=None,
+    legend_map=None,
+    legend_loc="upper right",
+    dpi=120,
+    ylim=None,
+):
+    """
+    Plot overall or cohort-group conditional dynamic effects
+    with shaded 95% confidence intervals.
+
+    Figure settings are consistent with the baseline event-study plots.
+    """
+
+    # ========================================================
+    # 1. Select feature values
+    # ========================================================
+
     if values is None:
-        x = diagnostics['household_baseline'][variable]
-        values = [0.,1.] if set(x.unique()).issubset({0,1}) else [float(x.quantile(.25)),float(x.quantile(.75))]
+        x = diagnostics["household_baseline"][variable].dropna()
+
+        if set(x.unique()).issubset({0, 1}):
+            values = [0., 1.]
+        else:
+            values = [
+                float(x.quantile(.25)),
+                float(x.quantile(.75)),
+            ]
+
     values = list(dict.fromkeys(float(v) for v in values))
+
     if len(values) < 2:
-        raise ValueError('Need two distinct feature values')
-    table = predict_aggregated_event_effects(model, diagnostics, variable, values, other_values)
+        raise ValueError("Need two distinct feature values")
+
+    # ========================================================
+    # 2. Estimate conditional dynamic effects
+    # ========================================================
+
+    table = predict_aggregated_event_effects(
+        model,
+        diagnostics,
+        variable,
+        values,
+        other_values,
+    )
+
+    # ========================================================
+    # 3. Initialize figure
+    # ========================================================
+
     if ax is None:
-        fig, ax = plt.subplots(figsize=figsize)
+        fig, ax = plt.subplots(
+            figsize=figsize,
+            dpi=dpi,
+        )
     else:
         fig = ax.figure
-    for value, part in table.groupby('value', sort=False):
-        part = part.sort_values('event_time')
-        ax.plot(part['event_time'],part['coef'],marker='o',label=f'{variable}={value:g}')
-        p = part.loc[part['event_time'] != diagnostics['reference']]
-        ax.fill_between(p['event_time'].to_numpy(dtype=float),
-                        p['ci_lower'].to_numpy(dtype=float),
-                        p['ci_upper'].to_numpy(dtype=float), alpha=.16)
-    ax.axhline(0,linestyle='--',color='gray')
-    ax.axvline(-.5,linestyle=':',color='gray')
-    ax.set_xlabel('Event Time Relative to Tariff Exposure (selected periods)')
-    ax.set_ylabel('Conditional treatment effect vs reference')
-    ax.set_title(title or f'Heterogeneous Event Study: {variable}')
-    ax.legend()
+
+    variable_map = variable_map or {}
+    legend_map = legend_map or {}
+
+    reference = diagnostics["reference"]
+
+    # ========================================================
+    # 4. Reference lines
+    # ========================================================
+
+    ax.axhline(
+        0,
+        linestyle="--",
+        linewidth=1,
+        color="tab:blue",
+    )
+
+    ax.axvline(
+        0,
+        linestyle="--",
+        linewidth=1,
+        color="tab:blue",
+    )
+
+    # ========================================================
+    # 5. Plot conditional effects
+    # ========================================================
+
+    for value, part in table.groupby("value", sort=False):
+
+        part = part.sort_values("event_time")
+
+        # Legend label
+        mapping = legend_map.get(variable)
+
+        if callable(mapping):
+            label = mapping(value)
+
+        elif isinstance(mapping, dict):
+            label = mapping.get(value, f"Value = {value:g}")
+
+        else:
+            label = f"Value = {value:g}"
+
+        # Exclude omitted reference period
+        p = part.loc[part["event_time"] != reference]
+
+        # Estimated effects
+        line, = ax.plot(
+            p["event_time"],
+            p["coef"],
+            marker="o",
+            markersize=6,
+            linewidth=2,
+            label=label,
+        )
+
+        # 95% confidence intervals
+        ax.fill_between(
+            p["event_time"].to_numpy(dtype=float),
+            p["ci_lower"].to_numpy(dtype=float),
+            p["ci_upper"].to_numpy(dtype=float),
+            color=line.get_color(),
+            alpha=0.2,
+        )
+
+    # ========================================================
+    # 6. Axis limits
+    # ========================================================
+
+    if ylim is not None:
+        ax.set_ylim(ylim)
+
+    # ========================================================
+    # 7. Axis labels and title
+    # ========================================================
+
+    ax.set_xlabel(
+        "Event Time Relative to Tariff Exposure",
+        fontsize=10,
+    )
+
+    ax.set_ylabel(
+        "Estimated Conditional Treatment Effect",
+        fontsize=10,
+    )
+
+    if title is None:
+        title = variable_map.get(variable, variable)
+
+    ax.set_title(
+        title,
+        fontsize=12,
+    )
+
+    # ========================================================
+    # 8. Axis formatting and legend
+    # ========================================================
+
+    ax.tick_params(
+        axis="both",
+        labelsize=10,
+    )
+
+    ax.grid(False)
+
+    ax.legend(
+        fontsize=10,
+        loc=legend_loc,
+        frameon=True,
+    )
+
     fig.tight_layout()
+
+    # ========================================================
+    # 9. Save and display
+    # ========================================================
+
     if save_path:
-        fig.savefig(save_path,dpi=300,bbox_inches='tight')
+        fig.savefig(
+            save_path,
+            dpi=300,
+            bbox_inches="tight",
+        )
+
     if show:
         plt.show()
-    return fig,ax,table
 
+    return fig, ax, table
 
 def test_aggregated_heterogeneous_pretrends(model, diagnostics):
     """Wald tests of AGGREGATED pre-leads (not all individual cohort leads)."""
