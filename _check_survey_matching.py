@@ -991,3 +991,130 @@ def plot_propensity_score_distribution(
     plt.show()
 
     return fig
+
+
+import re
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+
+
+def plot_love_plot(
+    balance_before,
+    balance_after,
+    variable_col="Variable",
+    smd_col="SMD",
+    threshold=0.10,
+    figsize=(8, 8),
+    variable_map=None
+):
+    # Combine before- and after-weighting results
+    df = balance_before[[variable_col, smd_col]].merge(
+        balance_after[[variable_col, smd_col]],
+        on=variable_col,
+        suffixes=("_before", "_after"),
+        validate="one_to_one"
+    )
+
+    # Absolute standardized mean differences
+    df["before"] = df[f"{smd_col}_before"].abs()
+    df["after"] = df[f"{smd_col}_after"].abs()
+
+    # Sort variables by x1, x2, ..., x17
+    def variable_order(label):
+        match = re.search(
+            r"x[_\s]*\{?(\d+)",
+            str(label)
+        )
+        return int(match.group(1)) if match else 999
+
+    df["order"] = df[variable_col].apply(variable_order)
+
+    df = df.sort_values(
+        "order", kind="stable"
+    ).reset_index(drop=True)
+
+    y = np.arange(len(df))
+
+    fig, ax = plt.subplots(figsize=figsize)
+
+    # Connect before and after values
+    ax.hlines(
+        y=y,
+        xmin=df[["before", "after"]].min(axis=1),
+        xmax=df[["before", "after"]].max(axis=1),
+        color="lightgray",
+        linewidth=1.2,
+        zorder=1
+    )
+
+    # Before weighting
+    ax.scatter(
+        df["before"],
+        y,
+        color="#64748B",
+        s=25,
+        label="Before weighting",
+        zorder=3
+    )
+
+    # After weighting
+    ax.scatter(
+        df["after"],
+        y,
+        color="#168575",
+        s=25,
+        label="After weighting",
+        zorder=3
+    )
+
+    # SMD threshold
+    ax.axvline(
+        threshold,
+        color="gray",
+        linestyle="--",
+        linewidth=1,
+        label=f"|SMD| = {threshold:.2f}"
+    )
+
+    # Axis settings
+    ax.set_yticks(y)
+    labels = df[variable_col]
+
+    if variable_map is not None:
+        labels = labels.map(variable_map).fillna(labels)
+
+    ax.set_yticklabels(labels)
+    ax.invert_yaxis()
+
+    ax.set_xlabel(
+        "Absolute standardized mean difference"
+    )
+    ax.set_xlim(left=-0.025)
+
+    ax.grid(
+        axis="x",
+        color="lightgray",
+        alpha=0.4
+    )
+    ax.set_axisbelow(True)
+
+    # Remove unnecessary borders
+    for spine in ["top", "right", "left"]:
+        ax.spines[spine].set_visible(False)
+
+    ax.tick_params(axis="y", length=0)
+
+    # Shared legend below the plot
+    ax.legend(
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.08),
+        ncol=3,
+        frameon=False,
+        fontsize=9
+    )
+
+    fig.tight_layout()
+    plt.show()
+
+    return fig
